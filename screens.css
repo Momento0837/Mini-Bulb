@@ -1,0 +1,249 @@
+[hidden] { display: none !important; }
+body {
+  font-family: "Noto Sans KR", "Malgun Gothic", sans-serif;
+  --cream: #fff4d5;
+  --pad: clamp(9px, 2vmin, 28px);
+}
+button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible { outline: 3px solid #ffe587; outline-offset: 4px; }
+#playScreen:focus, #decorStatus:focus { outline: none; }
+#winterScene {
+  --menu-tree-height: min(88.5vh, 182vw);
+  --tree-bottom: max(1.5vh, 50vh - .55 * var(--menu-tree-height));
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  color: #fff;
+  background: linear-gradient(#0a142d, #182e50 48%, #345675);
+}
+#treeStand {
+  position: absolute;
+  left: 50%;
+  bottom: var(--tree-bottom);
+  translate: -50% 0;
+  height: var(--menu-tree-height);
+  aspect-ratio: 4 / 7;
+}
+/* 별의 중심은 원화의 (343, 61) 부근이다. 원화 뒤에서만 빛이 번진다. */
+[data-scene="menu"] #treeStand::before {
+  content: "";
+  position: absolute;
+  left: 49.6%;
+  top: 5%;
+  translate: -50% -50%;
+  width: 54%;
+  aspect-ratio: 1;
+  background: radial-gradient(closest-side, #fff9bcee, #ffde6380 23%, #ffcb491f 59%, transparent);
+  pointer-events: none;
+}
+#treeStand > img, #branches { position: absolute; inset: 0; width: 100%; height: 100%; }
+#treeStand > img { pointer-events: none; }
+#gameTitle {
+  position: absolute;
+  top: calc(100% - var(--tree-bottom) - 1.04 * var(--menu-tree-height));
+  width: 100%;
+  translate: 0 -50%;
+  margin: 0;
+  text-align: center;
+  font-family: "Malgun Gothic", "Noto Sans KR", sans-serif;
+  font-size: min(7.8vh, 12vw);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -.045em;
+}
+.modes {
+  position: absolute;
+  top: calc(100% - var(--tree-bottom) - .281 * var(--menu-tree-height));
+  left: 50%;
+  translate: -50% -50%;
+  display: flex;
+  flex-direction: column;
+  gap: calc(.04 * var(--menu-tree-height));
+}
+.modes button, #emptyRetry {
+  display: grid;
+  place-items: center;
+  width: calc(.465 * var(--menu-tree-height));
+  height: max(30px, .079 * var(--menu-tree-height));
+  padding: 0;
+  border-radius: 6% / 16%;
+  border: 0;
+  background: #ffedbd;
+  color: #142744;
+  font-weight: 700;
+  font-size: clamp(14px, min(3.35vh, 5.6vw), 54px);
+  letter-spacing: -.025em;
+  white-space: nowrap;
+  transition: background .15s;
+}
+.modes button:disabled { cursor: wait; }
+@media (hover: hover) {
+  .modes button:hover, #emptyRetry:hover { background: #fff7de; }
+}
+.modes button:active, #emptyRetry:active { background: #ffda87; }
+.icon-button svg, #collectionHud svg {
+  width: 1.18em;
+  height: 1.18em;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  fill: none;
+  pointer-events: none;
+  overflow: visible;
+}
+#loadError {
+  position: absolute;
+  bottom: 10%;
+  left: 50%;
+  translate: -50%;
+  padding: 1em;
+  border-radius: 1em;
+  background: #351f30;
+}
+.icon-button {
+  position: fixed;
+  z-index: 20;
+  top: var(--pad);
+  width: clamp(36px, 5.4vmin, 64px);
+  aspect-ratio: 1;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: #0a152e48;
+  border: 1px solid #fff1cb4d;
+  color: var(--cream);
+  border-radius: 50%;
+  font-size: clamp(16px, 2.4vmin, 26px);
+  touch-action: manipulation;
+}
+.icon-button svg, #collectionHud svg { stroke-width: 2; }
+#homeButton { left: var(--pad); }
+[data-scene="collect"] #homeButton {
+  left: auto;
+  right: calc(clamp(12px, 3vw, 64px) + clamp(44px, 6vmin, 72px) + min(1.2vw, 20px));
+}
+#retryButton { right: var(--pad); }
+.icon-button:hover { background: #fff3d427; }
+.dark #homeButton { color: #48443e; border-color: transparent; background: transparent; }
+.dark #homeButton:hover { color: #938b7b; }
+#collectionHud {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 17;
+  display: flex;
+  align-items: center;
+  padding: .5em .95em .6em;
+  gap: .35em;
+  font-size: min(clamp(15px, 2.5vmin, 30px), 4.7vw);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  background: #171719;
+  color: var(--cream);
+  border-radius: 0 0 1em 0;
+}
+#collectionHud svg { color: #ffda72; }
+#timeLeft { padding-right: .75em; margin-right: .4em; border-right: 1px solid #ffeec43d; }
+#timeLeft.ending { color: #ff897a; }
+#playScreen:has(.paused) #timeLeft { color: #aba9a4; }
+.dark #collectionHud { visibility: hidden; }
+@media (max-width: 490px) {
+  #collectionHud { padding-inline: .55em; gap: 0; }
+  #collectionHud svg { display: none; }
+  #timeLeft { padding-right: .4em; }
+}
+#field #inside .bulb[data-collected]::after { pointer-events: none; }
+
+/* 트리 장식은 나뭇가지에 붙인 위치도 크기도 원화에 맞춰 비율로 보관한다. */
+[data-scene="decorate"] #treeStand { height: min(68vh, 145vw); bottom: auto; top: 43.8%; translate: -50% -50%; }
+#decorStatus {
+  position: absolute;
+  top: 5.4%;
+  left: 50%;
+  width: calc(100% - 2 * (var(--pad) + max(44px, 6vmin)));
+  translate: -50% -50%;
+  margin: 0;
+  font-size: clamp(14px, min(2.9vh, 4.3vw), 36px);
+  line-height: 1.35;
+  text-align: center;
+  letter-spacing: -.045em;
+  text-shadow: 0 2px 6px #0d1739;
+  word-break: keep-all;
+}
+#stock {
+  --slot: min(14.5vw, 9.6vh);
+  position: absolute;
+  bottom: 3.2%;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  justify-content: center;
+  width: max-content;
+  padding: .65vh 1.1vw;
+  border: 1.5px solid #ffe6a980;
+  background: linear-gradient(#16223bd6, #081426ec);
+  box-shadow: inset 0 .25vh #cef0ff25, 0 .7vh 1.1vh #070c2373;
+  border-radius: 2.8vh;
+}
+.slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--slot);
+  height: min(13vh, 23vw);
+}
+.slot:empty::after {
+  content: "";
+  width: min(58%, 5vh);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px dashed #d7e6fa4f;
+  background: #0002;
+}
+.ornament {
+  position: relative;
+  display: block;
+  padding: 0;
+  background: none;
+  border: 0;
+  height: min(13vh, 23vw);
+  aspect-ratio: 109 / 194;
+  cursor: grab;
+  touch-action: none;
+  --light-y: 45%;
+}
+.ornament canvas { display: block; width: 100%; height: 100%; filter: var(--glass); pointer-events: none; }
+.ornament:hover { scale: 1.08; }
+#branches .ornament, .ornament.picked {
+  position: absolute;
+  translate: -50% -50%;
+  height: 12%;
+}
+.ornament.picked {
+  z-index: 5;
+  pointer-events: none;
+  height: min(8.57vh, 18.27vw);
+}
+#winterScene.holding { cursor: grabbing; }
+#emptyRetry {
+  position: absolute;
+  top: 88%;
+  left: 50%;
+  translate: -50% -50%;
+  width: min(30vh, 60vw);
+}
+@media (max-aspect-ratio: 4 / 5) {
+  #decorStatus { font-size: min(4vw, 2.65vh); }
+}
+@media (max-aspect-ratio: 2 / 5) {
+  #stock { bottom: calc(56.2vh - 134vw); }
+  #decorStatus { top: calc(43.8vh - 83vw); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ornament::before { animation: none; }
+}

@@ -7,44 +7,101 @@
 <style>
   body { margin: 0; overflow: hidden; background: #292929; }
   #field {
-    position: fixed;
+    position: absolute;
     inset: 0;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
   }
-  .bulb, .shadow {
+  .bulb, .shadows {
+    --turn-duration: 500ms;
     position: absolute;
     left: 0;
     top: 0;
     width: var(--sprite-width);
     height: var(--sprite-height);
     will-change: transform;
+  }
+  .bulb, .shadow {
     perspective: calc(var(--sprite-width) * 5);
   }
+  .running { --turn-duration: 300ms; }
+  /* 유리와 몸통은 그대로 두고 주변 빛의 크기와 두 그림자의 농도만 바꾼다. */
+  @keyframes glowBreath {
+    from { scale: .98; }
+    to   { scale: 1.02; }
+  }
+  @keyframes shadowBreath {
+    from { opacity: calc(var(--base-opacity) * .97); }
+    to   { opacity: calc(var(--base-opacity) * 1.03); }
+  }
+  #field.paused .bulb::before, #field.paused .shadow { animation-play-state: paused; }
   /* 회전하는 면 밖에 잔광을 두면 전구가 옆을 향하는 순간에도 빛이 남는다. */
-  .bulb::before {
+  .bulb::before, .ornament::before {
     content: "";
     position: absolute;
     pointer-events: none;
-    left: 49%;
+    left: var(--light-x, 49%);
     top: var(--light-y);
-    transform: translate(-50%, -50%);
-    width: 178%;
-    height: 116%;
+    translate: -50% -50%;
+    animation: glowBreath var(--breath);
+    /* 본체를 10% 줄여도 이전보다 빛이 약 20% 더 멀리 퍼지도록 한다. */
+    width: 238%;
+    height: 155%;
     background: radial-gradient(ellipse closest-side,
       hsl(var(--hue) 100% 56% / .56),
       hsl(var(--hue) 100% 56% / .21) 42%,
       hsl(var(--hue) 100% 56% / .055) 70%, transparent);
   }
-  .bulb canvas { filter: var(--glass); }
+  .bulb canvas, .bulb img { filter: var(--glass); }
+  /* 집기 판정은 유리 몸통에서 소켓까지로 한정한다. 발 충돌은 별도로 계산한다. */
+  .bulb { pointer-events: none; }
+  #field:not(.carrying) .bulb:not(.travelling)::after {
+    content: "";
+    position: absolute;
+    inset: 27% 18% 20%;
+    border-radius: 50%;
+    pointer-events: auto;
+    cursor: grab;
+  }
+  #field.carrying { cursor: grabbing; }
+  .bulb.travelling .turn { transition: none; }
+
+  #inside .bulb {
+    --turn-duration: 220ms;
+    background: radial-gradient(ellipse 34% 5% at 50% var(--ground), #783e0052, transparent);
+  }
+  .bulb.held { width: var(--held-width); height: var(--held-height); }
+  .bulb.held .turn { display: none; }
+  .bulb.held img { display: block; width: 100%; height: 100%; }
+  .shadows { pointer-events: none; }
   .shadow {
-    pointer-events: none;
-    opacity: .3;
+    position: absolute;
+    inset: 0;
+    --base-opacity: .3;
+    opacity: var(--base-opacity);
+    animation: shadowBreath var(--breath);
     filter: brightness(0) blur(.9px);
     mask-image: linear-gradient(to top, #000 17%, #000d 54%, #0005);
     transform-origin: 50% var(--ground);
+    transform: var(--projection);
+  }
+  /* 방향 전환 시 기울기만 보간해 점프하는 발의 위치와 크기는 지연 없이 따라간다. */
+  @property --front-skew {
+    syntax: "<angle>";
+    inherits: false;
+    initial-value: 0deg;
+  }
+  .shadows.left .front { --front-skew: -45deg; }
+  .shadows.right .front { --front-skew: 45deg; }
+  .shadow.front {
+    --base-opacity: .07;
+    /* 아래로 뒤집힌 앞 그림자는 발에 가까운 쪽부터 조금 더 일찍 옅어진다. */
+    mask-image: linear-gradient(to top, #000 14%, #000d 44%, #0005 90%);
+    transform-origin: 50% var(--foot-y);
+    transform: skewX(var(--front-skew)) scaleY(-1) var(--projection);
+    transition: --front-skew var(--turn-duration) ease-in-out;
   }
   /* 이동은 바깥 상자에서, 방향 전환은 좌우 프레임을 붙인 안쪽 면에서 처리한다. */
   .turn {
@@ -54,10 +111,9 @@
     transform-style: preserve-3d;
     transform-origin: center;
     transform: rotateY(0deg);
-    transition: transform 500ms ease-in-out;
+    transition: transform var(--turn-duration) ease-in-out;
   }
   .left .turn { transform: rotateY(-180deg); }
-  .running .turn { transition-duration: 300ms; }
   .turn canvas {
     position: absolute;
     inset: 0;
@@ -66,19 +122,193 @@
     backface-visibility: hidden;
   }
   .turn canvas.left { transform: rotateY(180deg); }
+
+  /* 화면 위에서 내려오는 색표 세 개는 아래쪽 두 모서리만 둥글다. */
+  #targets {
+    position: fixed;
+    top: 0;
+    left: 50%;
+    translate: -50% 0;
+    display: flex;
+    gap: clamp(8px, 1.2vmin, 16px);
+    pointer-events: none;
+  }
+  #targets span {
+    width: clamp(24px, 4vmin, 54px);
+    aspect-ratio: 43 / 64;
+    border-radius: 0 0 100px 100px;
+    background: hsl(var(--hue) 98% 59%);
+  }
+  #bin {
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    translate: -50% 0;
+    width: min(84%, 68.4vh);
+    transform: translateY(-60%);
+    isolation: isolate;
+    filter: drop-shadow(0 4px 3px #0003);
+    transition: filter 180ms ease-out;
+  }
+  #bin.complete { filter: drop-shadow(0 0 13px #ffcf57); }
+  #bin > svg { display: block; width: 100%; pointer-events: none; }
+  #inside { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+
+  /* 상자 모서리 바깥으로만 빛이 샌다. 터치 영역은 희미한 빛보다 넓게 잡는다. */
+  #glint {
+    display: none;
+    position: absolute;
+    z-index: 3;
+    translate: -50% -50%;
+    width: clamp(48px, calc(var(--sprite-width) * .46), 84px);
+    aspect-ratio: 1;
+    cursor: grab;
+    border-radius: 50%;
+  }
+  .dark #bin.has-hidden #glint { display: block; }
+  .carrying #glint { pointer-events: none; }
+  #glint::before {
+    content: "";
+    position: absolute;
+    inset: 25% 0 50%;
+    pointer-events: none;
+    --color: var(--hue) 100% 53%;
+    background: radial-gradient(ellipse 50% 105% at 50% 100%,
+      hsl(var(--color) / .71), hsl(var(--color) / .56) 10%,
+      hsl(var(--color) / .41) 20%, hsl(var(--color) / .18) 38%,
+      hsl(var(--color) / .07) 57%, hsl(var(--color) / .026) 78%, transparent);
+    animation: glintBreath var(--breath);
+  }
+  @keyframes glintBreath {
+    from { opacity: .83; }
+    to { opacity: 1; }
+  }
+  .paused #glint::before { animation-play-state: paused; }
+  /* 소등 시 유리의 발광만 남기고 바닥과 상자, 넓게 번지는 잔광은 감춘다. */
+  body.dark { background: #000; }
+  .dark #targets, .dark #bin > svg, .dark .shadows, .dark .bulb::before { visibility: hidden; }
+  .dark #bin { background: #000; filter: none; transition: none; }
+  .dark #inside .bulb { background: none; }
+  .dark .bulb canvas, .dark .bulb img { filter: var(--glass-only); }
+
+  #lightSwitch {
+    position: fixed;
+    right: clamp(12px, 3vw, 64px);
+    top: 0;
+    width: clamp(44px, 6vmin, 72px);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    touch-action: none;
+    cursor: grab;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #lightSwitch:active { cursor: grabbing; }
+  #lightSwitch:focus-visible { outline: 2px solid #ffce60; outline-offset: 3px; }
+  #lightSwitch svg {
+    width: 100%;
+    display: block;
+    overflow: visible;
+    pointer-events: none;
+    fill: #ffefd2;
+  }
+  .dark #lightSwitch .cord { visibility: hidden; }
+  .dark #lightSwitch .loop { fill: #48443e; }
+  .dark #lightSwitch:is(:hover, :focus-visible) .loop { fill: #938b7b; }
 </style>
+<link rel="stylesheet" href="screens.css">
 </head>
-<body>
+<body data-scene="menu">
 <svg width="0" height="0" aria-hidden="true"><defs id="tints"></defs></svg>
-<div id="field" aria-label="여섯 색의 꼬마전구. 클릭이나 터치로 줍기, 스페이스로 이동 정지, R로 다시 시작"></div>
+<main id="winterScene">
+  <div id="treeStand">
+    <img src="Images/Tree.png" width="692" height="1211" alt="금빛 별과 빨간 리본이 달린 크리스마스트리" draggable="false">
+    <div id="branches"></div>
+  </div>
+  <section id="mainMenu" aria-labelledby="gameTitle">
+    <h1 id="gameTitle">"꼬마"전구</h1>
+    <div class="modes">
+      <button type="button" id="decorateButton" disabled>꾸미기</button>
+      <button type="button" id="infiniteButton" disabled>무한</button>
+    </div>
+    <p id="loadError" role="alert" hidden></p>
+  </section>
+  <section id="decorControls" aria-label="트리 꾸미기" hidden>
+    <h2 id="decorStatus" tabindex="-1" aria-live="polite"></h2>
+    <button type="button" id="retryButton" class="icon-button" aria-label="다시 모으기" title="다시 모으기">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8.3 8.3 0 1 1 1 7"/></svg>
+    </button>
+    <div id="stock" role="group" aria-label="모은 전구"></div>
+    <button type="button" id="emptyRetry" hidden>다시 모으기</button>
+  </section>
+</main>
+<div id="playScreen" tabindex="-1" hidden>
+<div id="field" aria-label="위에 표시된 세 색의 전구를 두 개씩 종이 상자에 모으세요. 넣은 전구는 다시 눌러 꺼낼 수 있습니다. 스페이스로 일시정지, R로 다시 시작">
+  <div id="bin" role="group" aria-label="종이 상자">
+    <svg viewBox="0 0 479 322" aria-hidden="true">
+      <rect width="479" height="322" fill="#ffbf90"/>
+      <rect x="10.5" width="458" height="105" fill="#d6a079"/>
+      <rect x="10.5" y="105" width="458" height="185" fill="#ffd9c5"/>
+    </svg>
+    <div id="inside"></div>
+    <div id="glint" aria-hidden="true"></div>
+  </div>
+</div>
+<div id="targets" role="img"><span></span><span></span><span></span></div>
+<div id="collectionHud" hidden>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8.5"/><path d="M10 1h4m-2 0v3m0 4v5l3 2"/></svg>
+  <time id="timeLeft" role="timer" aria-label="남은 시간">00:30</time>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17C9 14 5 13 5 8a7 7 0 0 1 14 0c0 5-4 6-4 9ZM9 20h6m-4 3h2"/></svg>
+  <output id="collectedCount" aria-label="모은 목표 전구 수">0 / 6</output>
+</div>
+
+<button type="button" id="lightSwitch" aria-label="전등" aria-pressed="true" title="불 끄기">
+  <svg viewBox="0 0 74 211" aria-hidden="true">
+    <path class="cord" d="M33 -800H41V164H33Z"/>
+    <path class="loop" fill-rule="evenodd" d="M33 159H41L62 200V205H12V200ZM37 170L24 197H50Z"/>
+  </svg>
+</button>
+</div>
+<button type="button" id="homeButton" class="icon-button" aria-label="메인으로" title="메인으로 (Esc)" hidden>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 11 10-9 10 9m-17-2v12h5v-7h4v7h5V9"/></svg>
+</button>
+<script src="tree-editor.js"></script>
 <script>
 'use strict';
 
 const field = document.getElementById('field');
+const bin = document.getElementById('bin');
+const inside = document.getElementById('inside');
+const glint = document.getElementById('glint');
+const targets = document.getElementById('targets');
+const lightSwitch = document.getElementById('lightSwitch');
+const playScreen = document.getElementById('playScreen');
+const winterScene = document.getElementById('winterScene');
+const mainMenu = document.getElementById('mainMenu');
+const decorControls = document.getElementById('decorControls');
+const decorateButton = document.getElementById('decorateButton');
+const infiniteButton = document.getElementById('infiniteButton');
+const homeButton = document.getElementById('homeButton');
+const collectionHud = document.getElementById('collectionHud');
+const timeLeft = document.getElementById('timeLeft');
+const collectedCount = document.getElementById('collectedCount');
+const infiniteHelp = field.getAttribute('aria-label');
+const treeEditor = createTreeEditor(winterScene);
+const collectionDuration = 30000;
+let scene = 'menu', frameId = null;
+let collectionEnds = 0, pausedAt = 0;
+
+let dark = false;
 // 오른쪽.gif와 왼쪽.gif의 프레임을 순서대로 한 줄씩 담은 투명 시트.
 const sheet = new Image();
 const shadowSheet = document.createElement('canvas');
 const frameW = 109, frameH = 194;
+// 각 원화에서 유리와 소켓의 경계를 잡고, 빛은 유리 중심에 유지한다.
+const hanging = {
+  left:  { image: new Image(), file: '대롱대롱_L.gif', gripX: 76.5, gripY: 121.5, lightX: 45, lightY: 88 },
+  right: { image: new Image(), file: '대롱대롱_R.gif', gripX: 32.5, gripY: 120, lightX: 66, lightY: 89 }
+};
+const hangingTop = 37, hangingBottom = 167; // 두 GIF의 투명 여백을 제외한 세로 범위
 // 발 영역은 원본 하단 52px에서 좌우 투명 여백을 각각 20px씩 제외한다.
 const footCols = frameW - 2 * 20, footRows = 52;
 const frameDuration = .020; // 원본 한 프레임의 초 단위 길이
@@ -92,12 +322,36 @@ const footLift = [
 const peakLift = Math.max(...footLift);
 let frameCount;
 const hues = [0, 30, 56, 122, 220, 275]; // 빨강, 주황, 노랑, 초록, 파랑, 보라
+const colorNames = ['빨강', '주황', '노랑', '초록', '파랑', '보라'];
+const targetCount = targets.childElementCount;
+const hideRadius = 50, hideChance = .2, exitChance = .002;
+const switchChance = .001;
+// 상자에서 출발한 순간부터 각 동작이 시작되는 시점(초).
+const switchTiming = { out: .45, peek: .57, jump: 1.08, land: 1.56, off: 1.68, blink: 2.02 };
+const flash = .12, secondFlash = .30, blinkRest = 3;
+const hopStart = switchTiming.blink + 2 * (secondFlash + flash) + blinkRest;
+const hopDuration = .56;
+let switchEvent = null, switchPath;
+const packed = [];
+let targetHues = [];
+let binRect, floor, interior;
+const lift = { amount: 0, moving: false, lowered: 0, raised: 0 };
+let nextRoundIn = 0;
 const perColor = 2;
 const total = hues.length * perColor;
-const spriteScale = 1.2;
+const referenceScale = 1.2;
+// 상자 안에서 3% 더 크게 보이던 시점의 폭 상한을 유지해 긴 창에서도 바닥 전구 크기가 바뀌지 않게 한다.
+const baseWidthLimit = .225 / (referenceScale * 1.03);
+const spriteScale = referenceScale * .63; // 기존 70%에서 가로와 세로를 각각 10% 더 줄인다.
+const heldScale = 1.05; // 집었을 때만 5% 키운다.
+// 바닥 → 상자 → 스위치 → 스위치에 올라탄 전구 → 집은 전구 순으로 그린다.
+const binLayer = total + 1;
+bin.style.zIndex = binLayer;
+lightSwitch.style.zIndex = binLayer + 1;
+targets.style.zIndex = binLayer + 4;
 const shadowScaleX = 1.156, shadowScaleY = 2.116; // 바닥에 투영한 그림자의 가로·세로 배율
-// 2880×1800 모니터의 지름 384px를 기준으로, 화면에서 원이 차지하는 면적 비율을 유지한다.
-const radiusRatio = 192 / Math.sqrt(2880 * 1800);
+// 2번 모니터(1920×1080)에서 참고 영역 539×493px의 평균 지름은 516px이다.
+const radiusRatio = 258 / Math.sqrt(1920 * 1080);
 const avoidChance = .8; // 일찍 도망치는 확률. 더 가까워지면 모두 피한다.
 const sprintSpeed = 6.4; // 초당 size 단위
 const mouse = { x: Infinity, y: Infinity, time: -Infinity };
@@ -109,8 +363,14 @@ const escapeRoutes = [-65, -45, 0, 45, 65].flatMap(deg => {
 });
 let bulbPool = [];
 const bulbs = [];
+let held = null, hiding = null;
+let walking = [];
+
+function refreshWalkers() {
+  walking = bulbs.filter(b => b !== held?.bulb && b !== hiding?.bulb && b !== switchEvent?.bulb);
+}
 const random = (min, max) => min + Math.random() * (max - min);
-let width, height, size, spriteW, spriteH, footW, footH;
+let width, height, size, spriteW, spriteH, heldW, heldH;
 let paused = false;
 let lastTime = performance.now();
 
@@ -143,7 +403,24 @@ function addBulbFilter(hue) {
       <feMergeNode in="rim"/>
       <feMergeNode in="lit"/>
     </feMerge>`;
-  document.getElementById('tints').append(filter);
+  // 유리만 떼어 눈과 필라멘트를 보존하고, 유리 윤곽에 붙은 짧은 광채를 겹친다.
+  const glassOnly = filter.cloneNode(false);
+  glassOnly.id = 'glass-' + hue;
+  glassOnly.innerHTML = `
+    <feColorMatrix in="SourceGraphic" values="${tint} 0 0 0 1 0" result="tinted"/>
+    <feColorMatrix in="SourceGraphic" values="${light} 12 -12 0 0 -2.7" result="red"/>
+    <feMorphology in="red" operator="dilate" radius=".033 .019" result="filled"/>
+    <feMorphology in="filled" operator="erode" radius=".033 .019" result="head"/>
+    <feComposite in="tinted" in2="head" operator="in" result="surface"/>
+    <feComposite in="surface" in2="red" operator="arithmetic" k2="1" k3="${boost * 1.6}" result="lit"/>
+    <feGaussianBlur in="red" stdDeviation=".045 .025" result="edge"/>
+    <feGaussianBlur in="red" stdDeviation=".105 .059" result="glow"/>
+    <feMerge>
+      <feMergeNode in="glow"/>
+      <feMergeNode in="edge"/>
+      <feMergeNode in="lit"/>
+    </feMerge>`;
+  document.getElementById('tints').append(filter, glassOnly);
 }
 
 // 그림자 시트는 한 번만 만든다. 위쪽은 그대로 두고 발밑으로 갈수록 폭을 20% 줄인다.
@@ -182,20 +459,40 @@ function makeBulb(hue) {
   const el = document.createElement('div');
   el.className = 'bulb';
   el.style.setProperty('--glass', 'url(#hue-' + hue + ')');
+  el.style.setProperty('--glass-only', 'url(#glass-' + hue + ')');
   el.style.setProperty('--hue', hue);
-  const shadow = document.createElement('div');
-  shadow.className = 'shadow';
-  shadow.setAttribute('aria-hidden', 'true');
-  return { el, hue, shadow, faces: makeFaces(el), shadowFaces: makeFaces(shadow) };
+  const shadows = document.createElement('div');
+  shadows.className = 'shadows';
+  shadows.setAttribute('aria-hidden', 'true');
+  // 전구마다 주기와 시작 시점은 다르게, 같은 전구의 빛과 앞뒤 그림자는 한 박자로 맞춘다.
+  const halfCycle = random(1.9, 2.3);
+  const breath = `${halfCycle}s ease-in-out ${random(-2 * halfCycle, 0)}s infinite alternate`;
+  el.style.setProperty('--breath', breath);
+  shadows.style.setProperty('--breath', breath);
+  const shadowFaces = ['back', 'front'].map(side => {
+    const shadow = document.createElement('div');
+    shadow.className = 'shadow ' + side;
+    shadows.append(shadow);
+    return makeFaces(shadow);
+  });
+  return { el, hue, shadows, faces: makeFaces(el), shadowFaces };
 }
 
 function drawSprite(b) {
   const index = Math.floor(b.playhead);
   if (b.frameIndex === index) return;
   b.frameIndex = index;
-  b.el.style.setProperty('--light-y', (45 - 7.5 * footLift[index] / peakLift) + '%');
-  // 본체와 그림자가 회전할 때도 같은 프레임과 방향을 보여 준다.
-  for (const faces of [b.faces, b.shadowFaces]) {
+  const lift = footLift[index] / peakLift;
+  b.el.style.setProperty('--light-y', (45 - 7.5 * lift) + '%');
+  // 앞 그림자는 점프 중에도 발바닥 선에서 시작하고 뒤 그림자는 기존 착지선을 유지한다.
+  b.shadows.style.setProperty('--foot-y', (100 * (groundLine - footLift[index]) / frameH) + '%');
+  const widthScale = 1 - .18 * lift, lengthScale = 1 - .15 * lift;
+  b.shadows.style.setProperty('--projection',
+    `scale(${shadowScaleX}, ${shadowScaleY}) perspective(calc(var(--sprite-height) * 3.6)) rotateX(-82.8deg)` +
+    ` scale(${widthScale}, ${lengthScale})`);
+
+  // 본체와 앞뒤 그림자가 회전할 때도 같은 프레임과 방향을 보여 준다.
+  for (const faces of [b.faces, ...b.shadowFaces]) {
     const source = faces === b.faces ? sheet : shadowSheet;
     faces.forEach((ctx, row) => {
       ctx.clearRect(0, 0, frameW, frameH);
@@ -204,28 +501,108 @@ function drawSprite(b) {
   }
 }
 
+// 바닥과 상자 안은 발 충돌을 공유하되, 각자 다른 크기와 이동 범위를 사용한다.
+function walkingArea(container, w, h, left, right, top, bottom) {
+  container.style.setProperty('--sprite-width', w + 'px');
+  container.style.setProperty('--sprite-height', h + 'px');
+  return { w, h, left, right, top, bottom, footW: w * footCols / frameW, footH: h * footRows / frameH, blocks: [] };
+}
+
+// 화면에 보이는 상자 높이와 숨기 거리, 상자 안의 포인터 좌표를 매 프레임 맞춘다.
+function positionBin() {
+  const t = lift.amount * lift.amount * (3 - 2 * lift.amount);
+  binRect.y = lift.lowered + (lift.raised - lift.lowered) * t;
+  bin.style.transform = `translateY(${binRect.top - height}px)`;
+}
+
+function updateBinMotion(dt) {
+  const target = held || nextRoundIn > 0 ? 1 : 0;
+  lift.moving = lift.amount !== target;
+  if (!lift.moving) return;
+  if (hiding && !hiding.fleeing) leaveHiding(true);
+  const oldTop = binRect.top;
+  lift.amount = target ? Math.min(1, lift.amount + dt / .38) : Math.max(0, lift.amount - dt / .44);
+  positionBin();
+  // 뒷벽 쪽에서 뛰어나오는 전구가 올라오는 상자에 다시 가리지 않도록 한다.
+  if (hiding && !hiding.path.side && binRect.top < oldTop) {
+    const b = hiding.bulb;
+    const dy = Math.max(floor.top - b.y, binRect.top - oldTop);
+    b.y += dy;
+    hiding.path.entryY += dy;
+  }
+}
+
 function resize() {
-  const oldWidth = width, oldHeight = height;
+  if (playScreen.hidden) return;
+  const oldWidth = width, oldHeight = height, oldRect = binRect;
   width = field.clientWidth;
   height = field.clientHeight;
+  binRect = bin.getBoundingClientRect();
+  const switchRect = lightSwitch.getBoundingClientRect();
   size = Math.min(Math.sqrt(width * height) / 16.5, width / 6, height / 7);
-  // 화면과 게임이 같은 CSS 픽셀 단위를 사용한다. 작은 창에서는 반경이 짧은 변의 1/4을 넘지 않게 한다.
+  // 브라우저 상단 바가 있어도 기준 반경을 유지하고, 작은 창에서는 짧은 변의 30%로 제한한다.
   const displayArea = (screen.width || width) * (screen.height || height);
-  alertRadius = Math.min(radiusRatio * Math.sqrt(displayArea), Math.min(width, height) / 4);
+  const baseRadius = Math.min(radiusRatio * Math.sqrt(displayArea), Math.min(width, height) * .3);
+  // 작은 창에도 동일하게 10px를 빼고, 거리 비율을 계산할 때 0으로 나누지 않도록 한다.
+  alertRadius = Math.max(1, baseRadius - 10);
   panicRadius = alertRadius * .65;
-  const baseWidth = Math.round(size * 1.32);
+  const maxBaseWidth = Math.floor(binRect.width * baseWidthLimit);
+  const baseWidth = Math.min(Math.round(size * 1.32), maxBaseWidth);
   spriteW = baseWidth * spriteScale;
   spriteH = Math.round(baseWidth * frameH / frameW) * spriteScale;
-  footW = spriteW * footCols / frameW;
-  footH = spriteH * footRows / frameH;
-  field.style.setProperty('--sprite-width', spriteW + 'px');
-  field.style.setProperty('--sprite-height', spriteH + 'px');
+  heldW = spriteW * heldScale;
+  heldH = spriteH * heldScale;
+  field.style.setProperty('--held-width', heldW + 'px');
+  field.style.setProperty('--held-height', heldH + 'px');
+  // 위쪽 색표가 걸어 다니는 전구의 유리 끝을 가리지 않도록 여백을 둔다.
+  const headerHeight = Math.max(targets.offsetHeight, collectionHud.offsetHeight);
+  const headroom = Math.max(0, headerHeight + 6 - spriteH * .08);
+  floor = walkingArea(field, spriteW, spriteH, spriteW / 2, width - spriteW / 2,
+    spriteH / 2 + headroom, height - spriteH / 2);
+  // 790×402에서 보이는 275×111px은 유지하고, 전구를 집으면 약 31px만 올린다.
+  const visibleHeight = binRect.height * .6;
+  lift.lowered = height - visibleHeight;
+  lift.raised = lift.lowered - binRect.height / 6;
+  positionBin();
+  floor.blocks.push({ left: switchRect.left - spriteW * .4, right: Infinity,
+    top: -Infinity, bottom: switchRect.height + spriteH * .42 });
+  // 손잡이의 아래 가로대에 발을 맞추고, 큰 화면에서도 머리가 잘리지 않게 한다.
+  const handleX = switchRect.left + switchRect.width / 2;
+  const handleY = switchRect.height * 202 / 211;
+  const foot = spriteH * groundLine / frameH;
+  const extra = Math.max(0, foot + spriteH * .1 - handleY);
+  switchPath = {
+    handleX, seatY: handleY + extra - foot + spriteH / 2,
+    extra, tug: Math.min(32, switchRect.width * .5),
+    peekX: width - Math.min(spriteW * .4, (width - handleX) * .43),
+    peekY: handleY + extra + spriteH * .4,
+    floorX: Math.max(floor.left, switchRect.left - spriteW * 2.1),
+    floorY: Math.max(floor.top, Math.min(lift.raised - spriteH * .55, handleY + extra + spriteH * 1.25))
+  };
+  // 바닥 끝을 넘지 않으면서 상자가 내려와도 몸통을 다시 집을 수 있는 범위다.
+  const unit = binRect.width / 479;
+  const side = 10.5 * unit + spriteW / 2;
+  const innerTop = Math.max(105 * unit - spriteH * .2, spriteH * .435);
+  const innerBottom = Math.min(290 * unit - spriteH / 2, visibleHeight - spriteH * .02);
+  interior = walkingArea(inside, spriteW, spriteH, side, binRect.width - side, innerTop, innerBottom);
   field.style.setProperty('--ground', (100 * groundLine / frameH) + '%');
+  for (const b of packed) {
+    b.x *= binRect.width / oldRect.width;
+    b.y *= binRect.height / oldRect.height;
+  }
   for (const b of bulbs) {
-    b.x *= width / oldWidth;
-    b.y *= height / oldHeight;
+    if (oldWidth && oldHeight) {
+      b.x *= width / oldWidth;
+      b.y *= height / oldHeight;
+    }
   }
   resolveContacts();
+  resolveContacts(packed, interior);
+  for (const b of walking) b.nearby = nearBin(b);
+  if (hiding) {
+    keepInside(hiding.bulb, floor);
+    hiding.path = hidingPath(hiding.bulb);
+  }
   draw();
 }
 
@@ -233,17 +610,73 @@ function takeRandom(list) {
   return list.splice(Math.floor(Math.random() * list.length), 1)[0];
 }
 
-function reset() {
-  if (!bulbPool.length) return;
+function chooseTargets() {
+  const colors = hues.slice();
+  targetHues = Array.from(targets.children, tab => {
+    const hue = takeRandom(colors);
+    tab.style.setProperty('--hue', hue);
+    return hue;
+  });
+  const names = targetHues.map(hue => colorNames[hues.indexOf(hue)]);
+  targets.setAttribute('aria-label', `목표 색은 ${names.join(', ')}입니다.`);
+}
+
+function collectedBulbs() {
+  return packed.filter(b => targetHues.includes(b.hue));
+}
+
+// 꾸미기는 담은 목표 전구만 세고, 무한은 상자에 다른 색이 없어야 완료된다.
+function checkRound() {
+  const goal = targetCount * perColor;
+  if (scene === 'collect') {
+    const won = collectedBulbs();
+    collectedCount.textContent = won.length + ' / ' + goal;
+    if (won.length === goal) finishCollection(won);
+    return;
+  }
+  if (switchEvent) return;
+  if (packed.length === goal && packed.every(b => targetHues.includes(b.hue))) {
+    bin.classList.add('complete');
+    nextRoundIn = .7;
+  }
+}
+
+function clearRound() {
+  if (held) clearHeld();
+  if (hiding) stopHiding();
+  if (switchEvent) stopSwitchEvent();
   paused = false;
+  field.classList.remove('paused');
+  nextRoundIn = 0;
+  bin.classList.remove('complete');
+  lift.amount = 0;
+  lift.moving = false;
+  for (const b of packed) b.el.removeAttribute('data-collected');
+  packed.length = 0;
   bulbs.length = 0;
+  walking = [];
+  targetHues = [];
+}
+
+function reset() {
+  if (!bulbPool.length || playScreen.hidden) return;
+  clearRound();
+  positionBin();
+  chooseTargets();
+  if (scene === 'collect') {
+    collectionEnds = performance.now() + collectionDuration;
+    updateCollectionClock();
+    checkRound();
+  }
   const remaining = bulbPool.slice();
   // 재생 시점과 빠르기를 따로 섞어, 동시에 등장해도 같은 박자가 반복되지 않게 한다.
   const start = Math.random();
   const phases = Array.from({ length: total }, (_, i) =>
     (start + (i + random(.4, .6)) / total) % 1);
   const tempos = Array.from({ length: total }, (_, i) => (i + random(.1, .9)) / total);
-  const rows = Math.max(1, Math.min(total, Math.round(Math.sqrt(total * height / width))));
+  // 시작할 때는 모든 전구가 보이게 하고, 이후에는 화면 하단까지 자유롭게 걷게 한다.
+  const spawnHeight = binRect.top - 12;
+  const rows = Math.max(1, Math.min(total, Math.round(Math.sqrt(total * spawnHeight / width))));
   for (let i = 0; i < total; i++) {
     const sprite = takeRandom(remaining);
     const tempo = takeRandom(tempos);
@@ -251,8 +684,9 @@ function reset() {
     const cols = Math.ceil((total - row) / rows);
     const b = {
       ...sprite,
+      nearby: false,
       x: (col + random(.26, .74)) * width / cols,
-      y: (row + random(.32, .68)) * height / rows,
+      y: (row + random(.32, .68)) * spawnHeight / rows,
       vx: Math.random() < .5 ? -1 : 1, vy: 0,
       speed: 1.6 + 1.1 * tempo, turnIn: 0,
       avoiding: null, run: 0, peak: 0, hold: 0, steerIn: 0,
@@ -262,10 +696,146 @@ function reset() {
     wander(b);
     bulbs.push(b);
   }
+  refreshWalkers();
   resolveContacts();
   draw();
   // 모든 그림자를 전구보다 아래에 깐다. 몸이 겹쳐도 그림자가 다른 전구 위에 뜨지 않는다.
-  field.replaceChildren(...bulbs.map(b => b.shadow), ...bulbs.map(b => b.el));
+  field.replaceChildren(...bulbs.map(b => b.shadows), bin, ...bulbs.map(b => b.el));
+  for (const b of walking) b.nearby = nearBin(b);
+}
+
+// 발 영역의 아래쪽 선에서 상자의 가장 가까운 변까지 거리를 잰다.
+function nearBin(b) {
+  const dx = Math.max(binRect.left - b.x - floor.footW / 2, 0, b.x - binRect.right - floor.footW / 2);
+  const dy = Math.max(0, binRect.top - footY(b));
+  return dx * dx + dy * dy <= hideRadius * hideRadius;
+}
+
+// 가까운 모서리까지 기존 걸음을 이어 간 다음 뒷벽이나 옆면 뒤로 들어간다.
+function hidingPath(b) {
+  const { left, right, top, bottom } = binRect;
+  let entryX = b.x, entryY = b.y, endX, endY, glintX, glintY;
+  const side = footY(b) > top;
+  if (side) {
+    const fromLeft = b.x < left;
+    entryY = Math.max(top + spriteH / 2, Math.min(bottom - spriteH / 2, b.y));
+    glintX = fromLeft ? left : right;
+    glintY = endY = entryY;
+    endX = glintX + (fromLeft ? 1 : -1) * spriteW / 2;
+  } else {
+    const margin = spriteW * .46;
+    entryX = Math.max(left + margin, Math.min(right - margin, b.x));
+    const stride = Math.min(spriteW * .42, binRect.width / 2 - margin);
+    const direction = entryX < left + margin + stride ? 1 :
+      entryX > right - margin - stride ? -1 : Math.sign(b.vx);
+    glintX = endX = entryX + direction * stride;
+    glintY = top;
+    endY = top + spriteH * (.5 - 16 / frameH);
+  }
+  const approach = Math.hypot(entryX - b.x, entryY - b.y);
+  const dx = endX - entryX, dy = endY - entryY;
+  return { side, entryX, entryY, dx, dy, approach, length: approach + Math.hypot(dx, dy), glintX, glintY };
+}
+
+function startHiding(b) {
+  const path = hidingPath(b);
+  const walkTime = path.length / (size * Math.max(2, Math.min(3, moveSpeed(b))));
+  const frames = walkTime * b.playbackRate / frameDuration;
+  // 현재 걸음에서 이어서 걷다가 발이 땅에 닿는 프레임에서 멈춘다.
+  const enterFrames = Math.round((b.playhead + frames) / frameCount) * frameCount - b.playhead;
+  hiding = { bulb: b, path, phase: 'enter', progress: 0, walkTime,
+    startFrame: b.playhead, enterFrames, exitFrames: frames, fleeing: false };
+  glint.style.setProperty('--hue', b.hue);
+  glint.style.setProperty('--breath', b.el.style.getPropertyValue('--breath'));
+  refreshWalkers();
+  b.avoiding = null;
+  b.run = b.hold = b.peak = b.steerIn = 0;
+}
+
+function stopHiding() {
+  const b = hiding.bulb;
+  hiding = null;
+  bin.classList.remove('has-hidden');
+  b.el.hidden = false;
+  b.el.style.removeProperty('opacity');
+  b.shadows.style.removeProperty('opacity');
+  b.layer = b.frameIndex = -1;
+  b.facing = null;
+  refreshWalkers();
+}
+
+function leaveHiding(fleeing) {
+  const h = hiding;
+  h.phase = 'leave';
+  h.fleeing = fleeing;
+  if (fleeing) {
+    // 들어가던 도중에도 그 지점에서 바로 돌아선다. 달리는 박자는 중단하지 않는다.
+    h.walkTime = Math.min(.32, h.path.length / (size * sprintSpeed * 1.4));
+    h.exitFrames = h.walkTime / minFrameDuration;
+  }
+  h.exitStart = h.bulb.playhead;
+  h.exitProgress = h.progress;
+  bin.classList.remove('has-hidden');
+}
+
+// 한 프레임 안에서 여러 번 호출되는 이동 계산과 탈출 추첨을 분리한다.
+function checkHiddenExit() {
+  if (hiding?.phase === 'hidden' && Math.random() < exitChance) leaveHiding(false);
+}
+
+function updateHiding(dt) {
+  if (hiding && hiding.phase !== 'hidden') {
+    const entering = hiding.phase === 'enter';
+    hiding.progress += (entering ? dt : -dt) / hiding.walkTime;
+    if (entering && hiding.progress >= 1) {
+      hiding.progress = 1;
+      hiding.phase = 'hidden';
+      bin.classList.add('has-hidden');
+    } else if (hiding.progress <= 0 && !entering) {
+      const { bulb: b, path, fleeing } = hiding;
+      stopHiding();
+      setDirection(b, -Math.sign(path.dx), -1);
+      b.turnIn = .7;
+      if (fleeing) {
+        b.run = b.peak = 1;
+        b.hold = .55;
+        b.steerIn = .24;
+      }
+      resolveContacts();
+      b.nearby = nearBin(b);
+    }
+  }
+  // 범위에 들어오는 순간만 추첨한다. 이미 누군가 숨었을 때 지나간 전구도 진입을 기록한다.
+  for (const b of walking) {
+    const nearby = nearBin(b);
+    if (nearby && !b.nearby && !hiding && !lift.moving && !nextRoundIn &&
+        targetHues.includes(b.hue) && Math.random() < hideChance) startHiding(b);
+    b.nearby = nearby;
+  }
+}
+
+function drawHiding() {
+  const { bulb: b, path, phase, progress, startFrame, enterFrames, exitFrames } = hiding;
+  b.el.hidden = phase === 'hidden';
+  if (b.el.hidden) {
+    b.shadows.style.opacity = 0;
+    glint.style.left = path.glintX - binRect.left + 'px';
+    glint.style.top = path.glintY - binRect.top + 'px';
+    glint.style.rotate = path.side ? (path.dx > 0 ? '-90deg' : '90deg') : '0deg';
+    return;
+  }
+  const leaving = phase === 'leave';
+  const distance = path.length * progress;
+  const depth = Math.max(0, (distance - path.approach) / (path.length - path.approach));
+  const toward = path.approach ? Math.min(1, distance / path.approach) : 1;
+  const x = b.x + (path.entryX - b.x) * toward + path.dx * depth;
+  const y = b.y + (path.entryY - b.y) * toward + path.dy * depth;
+  const direction = leaving ? -path.dx : path.dx;
+  b.playhead = (leaving ? hiding.exitStart + exitFrames * (hiding.exitProgress - progress)
+    : startFrame + enterFrames * progress) % frameCount;
+  drawWalkingBulb(b, floor, x, y, direction, hiding.fleeing);
+  b.el.style.opacity = Math.max(0, Math.min(1, (1 - progress) * 6));
+  b.shadows.style.opacity = Math.max(0, 1 - depth * 3);
 }
 
 function setDirection(b, dx, dy) {
@@ -300,16 +870,16 @@ function chooseEscape(b, dx, dy) {
     let score = alignment + (b.avoiding ? .4 : .15) * momentum;
     if (b.avoiding && x * b.vx < 0) score -= .5;
     const roomX = x > 0 ? width - spriteW / 2 - b.x : b.x - spriteW / 2;
-    const roomY = y > 0 ? height - spriteH / 2 - b.y : b.y - spriteH / 2;
+    const roomY = y > 0 ? floor.bottom - b.y : b.y - floor.top;
     const free = Math.min(roomX / Math.abs(x), y ? roomY / Math.abs(y) : Infinity);
     if (free < wallLook) score -= 3 * (1 - free / wallLook);
 
-    for (const other of bulbs) {
+    for (const other of walking) {
       if (other === b) continue;
       const ox = other.x - b.x, oy = other.y - b.y;
       const ahead = Math.min(look, ox * x + oy * y);
       if (ahead <= 0) continue;
-      const gap = Math.max(Math.abs(ox - x * ahead) / footW, Math.abs(oy - y * ahead) / footH);
+      const gap = Math.max(Math.abs(ox - x * ahead) / floor.footW, Math.abs(oy - y * ahead) / floor.footH);
       score -= 2.5 * Math.max(0, 1.1 - gap);
     }
     if (score > best) {
@@ -358,9 +928,12 @@ function updateEscape(b, dt) {
   }
 }
 
-function keepInside(b) {
-  const left = spriteW / 2, right = width - left;
-  const top = spriteH / 2, bottom = height - top;
+function inBlock(x, y, block) {
+  return x > block.left && x < block.right && y > block.top && y < block.bottom;
+}
+
+function keepInside(b, area) {
+  const { left, right, top, bottom } = area;
   if (b.x < left || b.x > right) {
     b.vx = b.x < left ? Math.abs(b.vx) : -Math.abs(b.vx);
     b.x = Math.max(left, Math.min(right, b.x));
@@ -371,6 +944,19 @@ function keepInside(b) {
     b.y = Math.max(top, Math.min(bottom, b.y));
     b.steerIn = 0;
   }
+  for (const block of area.blocks) {
+    if (!inBlock(b.x, b.y, block)) continue;
+    const x = b.x - block.left < block.right - b.x ? block.left : block.right;
+    const y = b.y - block.top < block.bottom - b.y ? block.top : block.bottom;
+    if (Math.abs(b.x - x) < Math.abs(b.y - y)) {
+      b.vx = Math.sign(x - b.x) * Math.abs(b.vx);
+      b.x = x;
+    } else {
+      b.vy = Math.sign(y - b.y) * Math.abs(b.vy);
+      b.y = y;
+    }
+    b.steerIn = 0;
+  }
 }
 
 // 발밑을 기준으로 깊이를 정한다. GIF의 프레임과 회전 각도는 판정에 영향을 주지 않는다.
@@ -378,9 +964,10 @@ function footY(b) {
   return b.y + spriteH / 2;
 }
 
-function separate(a, b) {
+function separate(a, b, area) {
+  const { footW, footH } = area;
   // 모든 전구의 발 영역은 같은 크기이고, 몸통끼리는 겹칠 수 있다.
-  const dx = a.x - b.x, dy = footY(a) - footY(b);
+  const dx = a.x - b.x, dy = a.y - b.y;
   const overlapX = footW - Math.abs(dx);
   const overlapY = footH - Math.abs(dy);
   if (overlapX <= 0 || overlapY <= 0) return false;
@@ -392,8 +979,8 @@ function separate(a, b) {
   const gap = Math.min(overlapX, overlapY) + .1;
 
   // 양쪽으로 나눠 밀되, 벽에 닿은 전구가 이동할 수 없는 만큼은 상대가 이동한다.
-  const min = (horizontal ? spriteW : spriteH) / 2;
-  const max = (horizontal ? width : height) - min;
+  const min = horizontal ? area.left : area.top;
+  const max = horizontal ? area.right : area.bottom;
   const roomA = sign > 0 ? max - a[axis] : a[axis] - min;
   const roomB = sign > 0 ? b[axis] - min : max - b[axis];
   const shift = Math.max(gap - roomB, Math.min(gap / 2, roomA));
@@ -410,12 +997,36 @@ function separate(a, b) {
   return true;
 }
 
+// 상자 안에 빈틈이 전혀 없을 때만 가까운 줄에 나눠 놓고 각 줄의 좌우 순서를 유지한다.
+function makeRoomInBin() {
+  const { left, right, top, bottom, footW } = interior;
+  const rows = [top, (top + bottom) / 2, bottom].map(y => ({ y, items: [] }));
+  const gap = footW + .1;
+  const capacity = 1 + Math.floor((right - left) / gap);
+  for (const b of packed) {
+    const row = rows.filter(r => r.items.length < capacity)
+      .sort((a, c) => Math.abs(a.y - b.y) - Math.abs(c.y - b.y))[0];
+    row.items.push(b);
+    b.y = row.y;
+  }
+  for (const { items } of rows) {
+    items.sort((a, b) => a.x - b.x);
+    let minX = left;
+    for (const [i, b] of items.entries()) {
+      const maxX = right - (items.length - i - 1) * gap;
+      b.x = Math.max(minX, Math.min(b.x, maxX));
+      minX = b.x + gap;
+    }
+  }
+}
+
 // 창 크기 변경 등으로 여러 발이 한곳에 몰린 경우에만 가장 가까운 빈 위치를 찾는다.
-function spreadCrowd() {
+function spreadCrowd(grounded, area) {
+  const { footW, footH } = area;
   const settled = [];
-  for (const b of bulbs) {
-    const free = (x, y) => settled.every(p =>
-      Math.abs(x - p.x) >= footW || Math.abs(y - p.y) >= footH);
+  for (const b of grounded) {
+    const free = (x, y) => !area.blocks.some(block => inBlock(x, y, block)) &&
+      settled.every(p => Math.abs(x - p.x) >= footW || Math.abs(y - p.y) >= footH);
     if (!free(b.x, b.y)) {
       const originX = b.x, originY = b.y;
       const xs = [originX], ys = [originY];
@@ -425,9 +1036,9 @@ function spreadCrowd() {
       }
       let best = Infinity;
       for (const x of xs) {
-        if (x < spriteW / 2 || x > width - spriteW / 2) continue;
+        if (x < area.left || x > area.right) continue;
         for (const y of ys) {
-          if (y < spriteH / 2 || y > height - spriteH / 2) continue;
+          if (y < area.top || y > area.bottom) continue;
           const distance = (x - originX) ** 2 + (y - originY) ** 2;
           if (distance < best && free(x, y)) {
             best = distance;
@@ -436,46 +1047,354 @@ function spreadCrowd() {
           }
         }
       }
+      if (area === interior && best === Infinity) return makeRoomInBin();
     }
     settled.push(b);
   }
 }
 
-function resolveContacts() {
-  for (const b of bulbs) keepInside(b);
+function resolveContacts(grounded = walking, area = floor) {
+  for (const b of grounded) keepInside(b, area);
   // 한 쌍을 떼어 내면서 이웃 전구의 발이 겹치면 다시 검사한다.
   for (let pass = 0; pass < 16; pass++) {
     let moved = false;
-    for (let i = 0; i < bulbs.length; i++) {
-      for (let j = i + 1; j < bulbs.length; j++) {
-        if (separate(bulbs[i], bulbs[j])) moved = true;
+    for (let i = 0; i < grounded.length; i++) {
+      for (let j = i + 1; j < grounded.length; j++) {
+        if (separate(grounded[i], grounded[j], area)) moved = true;
       }
     }
     if (!moved) return;
+    if (area.blocks.length) for (const b of grounded) keepInside(b, area);
   }
-  spreadCrowd();
+  spreadCrowd(grounded, area);
 }
 
-function step(dt) {
-  if (dt <= 0) return;
-  for (const b of bulbs) {
-    updateEscape(b, dt);
+// fly-swing.md의 진자 모델. 손잡이의 표시 위치와 회전 입력은 서로 독립적으로 계산한다.
+class HangingSwing {
+  constructor(x, y, nowMs) {
+    this.gripX = this.lastX = x;
+    this.gripY = this.lastY = y;
+    this.lastMs = nowMs;
+    this.vx = this.vy = this.angle = this.omega = 0;
+  }
+
+  gain() {
+    const t = Math.max(0, Math.min(1, (Math.hypot(this.vx, this.vy) - .3) / .7));
+    return .2 + .95 * t * t * (3 - 2 * t);
+  }
+
+  advance(x, y, spriteWidth, nowMs, pixelsPerUnit = 1) {
+    const elapsed = (nowMs - this.lastMs) / 1000;
+    if (elapsed <= 0 || spriteWidth <= 0) return;
+
+    // 4 물리 픽셀 미만의 미세한 손떨림만 완화한다.
+    const gx = x - this.gripX, gy = y - this.gripY;
+    const pixels = Math.hypot(gx, gy) * pixelsPerUnit;
+    let lag = Math.exp(-elapsed / .024) * Math.max(0, 1 - pixels / 4);
+    if (pixels * lag < .01) lag = 0;
+    this.gripX = x - gx * lag;
+    this.gripY = y - gy * lag;
+
+    // 회전에는 원래 포인터의 이동량을 사용한다. 속도 단위는 초당 전구 너비다.
+    const dx = (x - this.lastX) / spriteWidth, dy = (y - this.lastY) / spriteWidth;
+    this.lastX = x;
+    this.lastY = y;
+    this.lastMs = nowMs;
+    if (elapsed > .25 || (dx === 0 && dy === 0 && this.vx ** 2 + this.vy ** 2 < 1e-6 &&
+        Math.abs(this.angle) < .001 && Math.abs(this.omega) < .01)) {
+      this.vx = this.vy = this.angle = this.omega = 0;
+      return;
+    }
+
+    const length = .55, gravity = 36, damping = 5, airDrag = 2.4;
+    const limit = 38 * Math.PI / 180;
+    const speed = Math.hypot(dx, dy) / elapsed;
+    const rate = (speed > 6 ? 6 / speed : 1) / elapsed;
+    const targetX = dx * rate, targetY = dy * rate;
+    const steps = Math.ceil(elapsed * 720), h = elapsed / steps;
+    const alpha = 1 - Math.exp(-h / .045);
+    let gain = this.gain();
+    let driveX = this.vx * gain, driveY = this.vy * gain;
+    for (let i = 0; i < steps; i++) {
+      this.vx += (targetX - this.vx) * alpha;
+      this.vy += (targetY - this.vy) * alpha;
+      const prevX = driveX, prevY = driveY;
+      gain = this.gain();
+      driveX = this.vx * gain;
+      driveY = this.vy * gain;
+
+      const sin = Math.sin(this.angle);
+      const pull = driveX - prevX + airDrag * driveX * h;
+      this.omega += (pull * Math.cos(this.angle) + (driveY - prevY) * sin) / length;
+      this.omega -= (gravity / length * sin + damping * this.omega) * h;
+      this.angle += this.omega * h;
+      if (Math.abs(this.angle) > limit) {
+        this.angle = Math.sign(this.angle) * limit;
+        this.omega = 0;
+      }
+    }
+  }
+}
+
+function takeFromBin(b) {
+  packed.splice(packed.indexOf(b), 1);
+  bulbs.push(b);
+  b.facing = null;
+  field.insertBefore(b.shadows, bin);
+  field.append(b.el);
+}
+
+function bulbOnSwitch() {
+  const t = switchEvent?.time;
+  return t >= switchTiming.off && t < hopStart ? switchEvent.bulb : null;
+}
+
+// 상자 전체에서 화면 프레임당 한 번만 추첨한다. 집거나 바닥에 착지할 때까지 출발을 막는다.
+function updateSwitchEvent(dt) {
+  if (!switchEvent) {
+    if (!packed.length || nextRoundIn > 0 || Math.random() >= switchChance) return;
+    const b = packed[Math.floor(Math.random() * packed.length)];
+    switchEvent = {
+      bulb: b, time: 0, startFrame: b.playhead,
+      x: b.x / binRect.width, y: b.y / binRect.height
+    };
+    takeFromBin(b);
+    refreshWalkers();
+    b.shadows.style.visibility = 'hidden';
+    b.el.classList.add('travelling');
+    b.el.style.zIndex = binLayer + 2;
+  }
+
+  const event = switchEvent, b = event.bulb;
+  const previous = event.time;
+  event.time += dt;
+  if (previous < switchTiming.out && event.time >= switchTiming.out) {
+    // 완전히 화면 밖으로 빠진 뒤에만 스위치 쪽을 바라보게 바꾼다.
+    b.el.className = 'bulb left travelling';
+  }
+  if (previous < switchTiming.off && event.time >= switchTiming.off) {
+    b.el.classList.remove('travelling');
+    setDark(true);
+  }
+  if (previous < hopStart && event.time >= hopStart) {
+    event.time = hopStart;
+    event.tug?.cancel();
+    b.el.classList.add('travelling');
+    setDark(false);
+  }
+  if (event.time >= hopStart + hopDuration) {
+    stopSwitchEvent();
+    b.x = switchPath.floorX;
+    b.y = switchPath.floorY;
+    b.playhead = 0;
+    setDirection(b, -1, 0);
+    b.turnIn = .55;
+    refreshWalkers();
+    resolveContacts();
+    b.nearby = nearBin(b);
+    checkRound();
+  }
+}
+
+function stopSwitchEvent() {
+  const b = switchEvent.bulb;
+  switchEvent.tug?.cancel();
+  switchEvent = null;
+  lightSwitch.style.removeProperty('translate');
+  b.el.classList.remove('travelling');
+  b.el.style.removeProperty('opacity');
+  b.shadows.style.removeProperty('visibility');
+  b.layer = b.frameIndex = -1;
+  b.facing = null;
+  updateSwitchLabel();
+}
+
+function drawSwitchEvent() {
+  const { bulb: b, time: t, startFrame, x, y } = switchEvent;
+  const { out, peek, jump, land, off, blink } = switchTiming;
+  let angle = 0;
+  if (t < out) {
+    // 현재 걸음에서 그대로 가속해 화면 아래로 달려 나간다.
+    const u = t / out;
+    const startY = binRect.top + y * binRect.height;
+    b.x = binRect.left + x * binRect.width + Math.sign(b.vx) * spriteW * .18 * Math.sin(Math.PI * u);
+    b.y = startY + (height + spriteH * .75 - startY) * u * (.4 + .6 * u);
+    b.playhead = (startFrame + t / minFrameDuration) % frameCount;
+  } else if (t < peek) {
+    b.el.style.opacity = '0';
+    return;
+  } else if (t >= hopStart) {
+    const { handleX, seatY, extra, tug, floorX, floorY } = switchPath;
+    const u = Math.min(1, (t - hopStart) / hopDuration);
+    const fromY = seatY + tug * .22;
+    // 정점까지 올라갈 높이와 착지점까지 떨어질 높이로 포물선을 정한다.
+    const peak = Math.max(spriteH * .52, Math.min(fromY, floorY) - spriteH * .32);
+    const arc = (Math.sqrt(Math.max(0, fromY - peak)) + Math.sqrt(Math.max(0, floorY - peak))) ** 2;
+    b.x = handleX + (floorX - handleX) * u;
+    b.y = fromY + (floorY - fromY) * u - arc * u * (1 - u);
+    b.playhead = u * (frameCount - 1);
+    angle = -18 * Math.sin(Math.PI * u);
+    lightSwitch.style.translate = '0 ' + (extra + tug * .22) * (1 - u) ** 3 + 'px';
+  } else {
+    const { handleX, seatY, extra, tug, peekX, peekY } = switchPath;
+    const rise = Math.min(1, (t - peek) / .33);
+    let pull = extra * rise;
+    b.playhead = 0;
+    if (t < jump) {
+      // 오른쪽 가장자리에서 -45°로 고개를 내밀고 살짝 튕긴다.
+      const v = rise - 1;
+      const spring = v * v * (2.9 * v + 1.9);
+      b.x = peekX - spriteW * 1.28 * spring;
+      b.y = peekY - spriteH * .42 * spring;
+      angle = -45;
+    } else if (t < land) {
+      const u = (t - jump) / (land - jump);
+      const arc = 4 * u * (1 - u);
+      b.x = peekX + (handleX - peekX) * u;
+      b.y = peekY + (seatY - peekY) * u - spriteH * .42 * arc;
+      angle = -45 * (1 - u) + 12 * arc;
+      b.playhead = u * (frameCount - 1);
+    } else {
+      // 발이 닿은 뒤 손잡이와 함께 내려앉고 반동이 잦아들 때까지 같이 움직인다.
+      const u = (t - land) / (off - land);
+      const weight = u < 1 ? Math.sin(Math.PI * u / 2) :
+        .22 + .78 * Math.exp(-1.45 * (u - 1)) * Math.cos(3.9 * (u - 1));
+      pull += tug * weight;
+      b.x = handleX;
+      b.y = seatY + tug * weight + pullDistance;
+    }
+    lightSwitch.style.translate = '0 ' + pull + 'px';
+  }
+  // 두 번씩 두 세트만 깜빡이고, 사이에 3초간 켜 둔다. 투명한 순간에도 몸통 판정은 유지한다.
+  const beat = (t - blink) % (secondFlash + flash + blinkRest);
+  const unlit = t >= blink && t < hopStart && (beat < flash || (beat >= secondFlash && beat < secondFlash + flash));
+  b.el.style.opacity = unlit ? '0' : '1';
+  drawSprite(b);
+  b.el.style.transform = `translate(${b.x - spriteW / 2}px, ${b.y - spriteH / 2}px) rotate(${angle}deg)`;
+}
+
+function pickUp(b, x, y) {
+  const fromBin = packed.includes(b);
+  const onSwitch = switchEvent?.bulb === b;
+  if (onSwitch && !bulbOnSwitch()) return;
+  const wasHidden = hiding?.bulb === b;
+  // 회전이 절반을 지나기 전에는 아직 이전 방향의 원화가 보인다.
+  const turn = getComputedStyle(b.el.querySelector('.turn')).transform;
+  const pose = new DOMMatrix(turn).m11 < 0 ? hanging.left : hanging.right;
+  const swing = new HangingSwing(x, y, performance.now());
+  if (wasHidden) {
+    stopHiding();
+    // 숨은 전구를 쏙 빼낼 때만 작은 초기 각속도를 주고 기존 진자에 감쇠를 맡긴다.
+    swing.omega = pose === hanging.left ? -1.4 : 1.4;
+  }
+  if (fromBin) takeFromBin(b);
+  if (onSwitch) {
+    stopSwitchEvent();
+    setDark(false);
+  }
+  if (fromBin || onSwitch) checkRound();
+  held = { bulb: b, pose, x, y, swing, startX: x, startY: y };
+  if (switchEvent) updateSwitchLabel();
+  refreshWalkers();
+  b.avoiding = null;
+  b.run = b.hold = b.peak = b.steerIn = 0;
+  field.classList.add('carrying');
+  // 집은 동안에도 그림자의 호흡이 이어져야 내려놓을 때 빛과 같은 박자로 돌아온다.
+  b.shadows.style.visibility = 'hidden';
+  b.el.classList.add('held');
+  b.el.append(pose.image);
+  b.el.style.zIndex = binLayer + 3;
+  b.el.style.transformOrigin = `${pose.gripX / frameW * 100}% ${pose.gripY / frameH * 100}%`;
+  b.el.style.setProperty('--light-x', pose.lightX / frameW * 100 + '%');
+  b.el.style.setProperty('--light-y', pose.lightY / frameH * 100 + '%');
+  drawHeld(x, y, 0);
+}
+
+function moveHeld(x, y) {
+  held.x = x;
+  held.y = y;
+}
+
+function drawHeld(x, y, swingAngle) {
+  const { bulb: b, pose } = held;
+  const scaleY = heldH / frameH;
+  const left = Math.max(0, Math.min(width - heldW, x - heldW * pose.gripX / frameW));
+  const minTop = -hangingTop * scaleY, maxTop = height - hangingBottom * scaleY;
+  const top = Math.max(minTop, Math.min(maxTop, y - pose.gripY * scaleY));
+  // 가장자리에 닿으면 남은 공간만큼만 흔들어 유리 끝과 발이 잘리지 않게 한다.
+  const gap = Math.min(left, width - heldW - left, top - minTop, maxTop - top);
+  const limit = Math.max(0, gap) / Math.max(1, heldH);
+  const angle = Math.max(-limit, Math.min(limit, swingAngle));
+  b.x = left + heldW / 2;
+  b.y = top + heldH / 2;
+  b.el.style.transform = `translate(${left}px, ${top}px) rotate(${angle}rad)`;
+}
+
+function clearHeld() {
+  const { bulb: b, pose } = held;
+  pose.image.remove();
+  b.el.classList.remove('held');
+  b.el.style.removeProperty('--light-x');
+  b.el.style.removeProperty('transform-origin');
+  b.shadows.style.removeProperty('visibility');
+  b.layer = b.frameIndex = -1;
+  field.classList.remove('carrying');
+  held = null;
+  if (switchEvent) updateSwitchLabel();
+  refreshWalkers();
+}
+
+function fillBin(x, y) {
+  const { bulb: b, pose } = held;
+  bulbs.splice(bulbs.indexOf(b), 1);
+  clearHeld();
+  b.shadows.remove();
+  b.x = x - binRect.left;
+  b.y = y - binRect.top;
+  b.vx = pose === hanging.left ? -1 : 1;
+  b.facing = null;
+  b.playhead = 0;
+  wander(b);
+  packed.push(b);
+  if (scene === 'collect' && targetHues.includes(b.hue)) b.el.setAttribute('data-collected', '');
+  inside.append(b.el);
+  resolveContacts(packed, interior);
+  drawGroup(packed, interior);
+  checkRound();
+}
+
+function putDown(x, y) {
+  const { bulb: b, pose } = held;
+  drawHeld(x, y, 0);
+  clearHeld();
+  b.vx = pose === hanging.left ? -1 : 1;
+  b.playhead = 0;
+  wander(b);
+  resolveContacts();
+  b.nearby = nearBin(b);
+  draw();
+}
+
+function moveGroup(group, area, unit, dt) {
+  const onFloor = area === floor;
+  for (const b of group) {
+    if (onFloor) updateEscape(b, dt);
     b.turnIn -= dt;
     if (b.run > 0) b.turnIn = .3;
     else if (b.turnIn <= 0) wander(b);
-    const distance = moveSpeed(b) * size * dt;
+    const distance = moveSpeed(b) * unit * dt;
     b.prevX = b.x;
     b.prevY = b.y;
     b.x += b.vx * distance;
     b.y += b.vy * distance;
   }
-  resolveContacts();
+  resolveContacts(group, area);
 
   // 충돌 처리 후 실제 이동 속도에 맞춰 두 발과 그림자의 재생 시간을 함께 갱신한다.
-  for (const b of bulbs) {
+  for (const b of group) {
     let rate = b.playbackRate;
-    if (b.run > 0 && size > 0) {
-      const speed = Math.hypot(b.x - b.prevX, b.y - b.prevY) / (size * dt);
+    if (b.run > 0 && unit > 0) {
+      const speed = Math.hypot(b.x - b.prevX, b.y - b.prevY) / (unit * dt);
       const effort = Math.max(0, Math.min(b.run, (speed - b.speed) / (sprintSpeed - b.speed)));
       rate += (frameDuration / minFrameDuration - rate) * effort;
     }
@@ -483,53 +1402,92 @@ function step(dt) {
   }
 }
 
-function draw() {
-  // 충돌 처리 순서를 유지하도록 복사본만 정렬한다. 화면 아래쪽에 있는 전구가 앞에 온다.
-  const backToFront = bulbs.slice().sort((a, b) => footY(a) - footY(b));
+function step(dt) {
+  if (dt <= 0) return;
+  moveGroup(walking, floor, size, dt);
+  if (packed.length) moveGroup(packed, interior, interior.w / 1.6, dt);
+  if (scene === 'infinite') updateHiding(dt);
+}
+
+function drawWalkingBulb(b, area, x, y, direction, running) {
+  // 숨는 경로에서는 b.y가 출발점이므로 실제로 그리는 위치에서 발밑을 구한다.
+  b.drawFootY = y + area.h / 2;
+  drawSprite(b);
+  const facing = direction < 0 ? 'left' : 'right';
+  if (b.facing !== facing || b.running !== running) {
+    b.facing = facing;
+    b.running = running;
+    const pose = facing + (running ? ' running' : '');
+    b.el.className = 'bulb ' + pose;
+    b.shadows.className = 'shadows ' + pose;
+  }
+  const position = `translate(${x - area.w / 2}px, ${y - area.h / 2}px)`;
+  b.el.style.transform = position;
+  if (area === floor) b.shadows.style.transform = position;
+}
+
+function drawGroup(group, area) {
+  for (const b of group) drawWalkingBulb(b, area, b.x, b.y, b.vx, b.run > 0);
+  // 숨으러 가거나 나오는 전구는 충돌 대상에서만 빼고, 보이는 동안에는 함께 정렬한다.
+  const backToFront = group.slice();
+  if (area === floor && hiding) {
+    drawHiding();
+    if (!hiding.bulb.el.hidden) backToFront.push(hiding.bulb);
+  }
+  backToFront.sort((a, b) => a.drawFootY - b.drawFootY);
   for (const [layer, b] of backToFront.entries()) {
     if (b.layer !== layer) {
       b.layer = layer;
       b.el.style.zIndex = layer + 1;
     }
-    drawSprite(b);
-    const facing = b.vx < 0 ? 'left' : 'right';
-    const running = b.run > 0;
-    if (b.facing !== facing || b.running !== running) {
-      b.facing = facing;
-      b.running = running;
-      const pose = facing + (running ? ' running' : '');
-      b.el.className = 'bulb ' + pose;
-      b.shadow.className = 'shadow ' + pose;
-    }
-    const position = `translate(${b.x - spriteW / 2}px, ${b.y - spriteH / 2}px)`;
-    b.el.style.transform = position;
-    // 발을 축으로 위쪽 끝이 넓어지게 투영한다. 점프할 때 세로 길이는 조금 덜 줄인다.
-    const lift = footLift[b.frameIndex] / peakLift;
-    const widthScale = 1 - .18 * lift, lengthScale = 1 - .15 * lift;
-    b.shadow.style.transform = position +
-      ` scale(${shadowScaleX}, ${shadowScaleY}) perspective(${spriteH * 3.6}px) rotateX(-82.8deg)` +
-      ` scale(${widthScale}, ${lengthScale})`;
+  }
+}
+
+function draw() {
+  drawGroup(walking, floor);
+  if (packed.length) drawGroup(packed, interior);
+  if (switchEvent) drawSwitchEvent();
+  if (held) {
+    const { gripX, gripY, angle } = held.swing;
+    drawHeld(gripX, gripY, angle);
   }
 }
 
 function frame(now) {
-  const dt = Math.max(0, Math.min(.05, (now - lastTime) / 1000));
+  if (playScreen.hidden || updateCollectionClock()) return;
+  const elapsed = Math.max(0, (now - lastTime) / 1000);
+  const dt = Math.min(.05, elapsed);
   lastTime = now;
   if (!paused) {
+    updateBinMotion(dt);
+    if (scene === 'infinite') {
+      if (!lift.moving) checkHiddenExit();
+      if (nextRoundIn > 0) {
+        nextRoundIn -= dt;
+        if (nextRoundIn <= 0) reset();
+      }
+      updateSwitchEvent(bulbOnSwitch() ? elapsed : dt);
+    }
+    // 걷기용 dt와 달리 진자는 실제 프레임 간격을 사용하며 커서가 멈춰도 계속 갱신한다.
+    if (held) held.swing.advance(held.x, held.y, heldW, now, window.devicePixelRatio);
     const steps = Math.max(1, Math.ceil(dt * 90));
     for (let i = 0; i < steps; i++) step(dt / steps);
     draw();
   }
-  requestAnimationFrame(frame);
+  frameId = requestAnimationFrame(frame);
 }
 
+// 스위치 위에서 집은 직후에도 커서가 손잡이 밖으로 나갈 때까지 기다리지 않는다.
+window.addEventListener('pointermove', e => {
+  if (held && e.isPrimary && !paused) moveHeld(e.clientX, e.clientY);
+});
 field.addEventListener('pointermove', e => {
   if (e.pointerType !== 'mouse') return;
   const vx = e.clientX - mouse.x, vy = e.clientY - mouse.y;
   const lengthSq = vx * vx + vy * vy;
   // 빠르게 훑고 지나간 커서는 두 입력 사이를 선분으로 검사한다.
   if (!paused && e.timeStamp - mouse.time < 100 && lengthSq > 1) {
-    for (const b of bulbs) {
+    for (const b of walking) {
       const x = b.x - mouse.x, y = b.y - mouse.y;
       const t = (x * vx + y * vy) / lengthSq;
       if (t < 0 || t > 1) continue;
@@ -560,20 +1518,202 @@ field.addEventListener('pointerleave', clearMouse);
 window.addEventListener('blur', clearMouse);
 
 field.addEventListener('pointerdown', e => {
-  if (paused || e.button !== 0) return;
-  const index = bulbs.findIndex(b => b.el === e.target);
-  if (index < 0) return;
-  bulbs[index].shadow.remove();
-  bulbs[index].el.remove();
-  bulbs.splice(index, 1);
-  if (!bulbs.length) reset();
+  if (paused || nextRoundIn > 0 || !e.isPrimary || e.button !== 0 || updateCollectionClock()) return;
+  const inBin = bin.contains(e.target);
+  if (held) {
+    if (inBin) fillBin(e.clientX, e.clientY);
+    else putDown(e.clientX, e.clientY);
+    return;
+  }
+  const b = e.target === glint ? hiding?.bulb : (inBin ? packed : bulbs).find(item => item.el === e.target);
+  if (b?.el.hasAttribute('data-collected')) return;
+  if (b) {
+    if (e.buttons) field.setPointerCapture(e.pointerId);
+    pickUp(b, e.clientX, e.clientY);
+  }
 });
+
+// 한 번 눌러 꺼내면 매달린 채로 두고, 실제로 상자까지 끌어왔을 때에만 바로 넣는다.
+field.addEventListener('pointerup', e => {
+  if (!held || paused || !e.isPrimary || e.button !== 0 || !field.hasPointerCapture(e.pointerId)) return;
+  if (updateCollectionClock()) return;
+  if (Math.hypot(e.clientX - held.startX, e.clientY - held.startY) < 6) return;
+  if (bin.contains(document.elementFromPoint(e.clientX, e.clientY))) fillBin(e.clientX, e.clientY);
+});
+
+// 손이 비었을 때는 전구 몸통 외에 줄과 삼각 손잡이로도 바로 집을 수 있다.
+const cord = lightSwitch.querySelector('svg');
+let pullStart = null, pullDistance = 0;
+function pickUpAtSwitch(x, y) {
+  const b = bulbOnSwitch();
+  if (!b || paused || held || nextRoundIn > 0) return false;
+  lightSwitch.blur();
+  pickUp(b, x ?? b.x, y ?? b.y);
+  return true;
+}
+lightSwitch.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0) return;
+  if (pickUpAtSwitch(e.clientX, e.clientY)) {
+    e.preventDefault();
+    if (e.buttons) field.setPointerCapture(e.pointerId);
+    return;
+  }
+  pullStart = e.clientY;
+  pullDistance = 0;
+  lightSwitch.setPointerCapture(e.pointerId);
+});
+lightSwitch.addEventListener('pointermove', e => {
+  if (pullStart === null || !e.isPrimary) return;
+  pullDistance = Math.max(0, Math.min(36, e.clientY - pullStart));
+  cord.style.translate = `0 ${pullDistance}px`;
+});
+lightSwitch.addEventListener('lostpointercapture', () => {
+  pullStart = null;
+  pullDistance = 0;
+  cord.style.removeProperty('translate');
+});
+function updateSwitchLabel() {
+  const canPick = bulbOnSwitch() && !held && !paused;
+  lightSwitch.title = canPick ? '전구 집기' : dark ? '불 켜기' : '불 끄기';
+  lightSwitch.setAttribute('aria-label', canPick ? '스위치 위 전구 집기' : '전등');
+}
+function setDark(value) {
+  dark = value;
+  document.body.classList.toggle('dark', dark);
+  lightSwitch.setAttribute('aria-pressed', String(!dark));
+  updateSwitchLabel();
+}
+function toggleLight() {
+  setDark(!dark);
+  const tug = [pullDistance, Math.max(20, pullDistance), -4, 2, 0].map(y => ({ translate: `0 ${y}px` }));
+  const timing = { duration: 350, easing: 'ease-out' };
+  cord.animate(tug, timing);
+  if (bulbOnSwitch()) {
+    switchEvent.tug = switchEvent.bulb.el.animate(tug, timing);
+  }
+  pullDistance = 0;
+  if (width) draw();
+}
+// 전구를 집고 난 뒤 같은 위치에서 발생하는 터치의 합성 클릭은 스위치 입력으로 세지 않는다.
+lightSwitch.addEventListener('pointerup', e => {
+  if (pullStart === null || !e.isPrimary || e.button !== 0 || updateCollectionClock()) return;
+  lightSwitch.blur();
+  toggleLight();
+});
+lightSwitch.addEventListener('click', e => {
+  if (e.detail === 0 && !pickUpAtSwitch()) toggleLight(); // 키보드와 보조 기술
+});
+
+function showScene(next) {
+  scene = next;
+  document.body.dataset.scene = scene;
+  playScreen.hidden = scene !== 'collect' && scene !== 'infinite';
+  winterScene.hidden = !playScreen.hidden;
+  mainMenu.hidden = scene !== 'menu';
+  decorControls.hidden = scene !== 'decorate';
+  homeButton.hidden = scene === 'menu';
+  targets.hidden = playScreen.hidden;
+  collectionHud.hidden = scene !== 'collect';
+}
+
+function leaveGame() {
+  cancelAnimationFrame(frameId);
+  frameId = null;
+  clearMouse();
+  clearRound();
+  inside.replaceChildren();
+  field.replaceChildren(bin);
+  pullStart = null;
+  pullDistance = 0;
+  cord.style.removeProperty('translate');
+  cord.getAnimations().forEach(a => a.cancel());
+  setDark(false);
+}
+
+function goHome() {
+  const previous = scene;
+  if (!playScreen.hidden) leaveGame();
+  treeEditor.clear();
+  showScene('menu');
+  (previous === 'infinite' ? infiniteButton : decorateButton).focus();
+}
+
+function startGame(mode) {
+  if (!bulbPool.length || !playScreen.hidden) return;
+  treeEditor.clear();
+  showScene(mode);
+  field.setAttribute('aria-label', mode === 'infinite' ? infiniteHelp :
+    '30초 안에 위 세 색의 전구를 상자에 담아 주세요. 두 개씩 모두 모으면 바로 트리를 꾸밀 수 있어요. 스페이스로 일시정지, R로 다시 시작');
+  playScreen.focus();
+  resize();
+  reset();
+  lastTime = performance.now();
+  frameId = requestAnimationFrame(frame);
+}
+
+// 같은 색도 상자에 들어간 개수만큼 개별 장식으로 옮긴다.
+function makeOrnament(b, index) {
+  const item = document.createElement('button');
+  item.type = 'button';
+  item.className = 'ornament';
+  item.setAttribute('aria-label', colorNames[hues.indexOf(b.hue)] + ' 전구 ' + (index + 1));
+  for (const key of ['--hue', '--glass', '--breath']) {
+    item.style.setProperty(key, b.el.style.getPropertyValue(key));
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = frameW;
+  canvas.height = frameH;
+  canvas.getContext('2d').drawImage(sheet, 0, 0, frameW, frameH, 0, 0, frameW, frameH);
+  item.append(canvas);
+  return item;
+}
+
+function finishCollection(won) {
+  const items = won.map(makeOrnament);
+  leaveGame();
+  showScene('decorate');
+  treeEditor.open(items);
+}
+
+// 프레임과 입력 양쪽에서 실제 경과 시간을 확인해 마감 후의 마지막 드롭을 막는다.
+function updateCollectionClock() {
+  if (scene !== 'collect' || paused) return false;
+  const seconds = Math.max(0, Math.ceil((collectionEnds - performance.now()) / 1000));
+  const display = '00:' + String(seconds).padStart(2, '0');
+  if (timeLeft.textContent !== display) {
+    timeLeft.textContent = display;
+    timeLeft.classList.toggle('ending', seconds <= 5);
+  }
+  if (seconds) return false;
+  finishCollection(collectedBulbs());
+  return true;
+}
+
+decorateButton.addEventListener('click', () => startGame('collect'));
+infiniteButton.addEventListener('click', () => startGame('infinite'));
+homeButton.addEventListener('click', goHome);
+document.getElementById('retryButton').addEventListener('click', () => startGame('collect'));
+document.getElementById('emptyRetry').addEventListener('click', () => startGame('collect'));
 
 window.addEventListener('keydown', e => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Escape' && scene !== 'menu') {
+    if (!treeEditor.cancel()) goHome();
+    return;
+  }
+  if (playScreen.hidden || updateCollectionClock()) return;
+  if (e.target instanceof HTMLButtonElement && e.code === 'Space') return;
   if (e.code === 'Space') {
     e.preventDefault();
     paused = !paused;
+    if (paused) pausedAt = performance.now();
+    else {
+      lastTime = performance.now();
+      if (scene === 'collect') collectionEnds += lastTime - pausedAt;
+    }
+    field.classList.toggle('paused', paused);
+    updateSwitchLabel();
+    if (!paused && held && Number.isFinite(mouse.x)) moveHeld(mouse.x, mouse.y);
   }
   if (e.code === 'KeyR') reset();
 });
@@ -583,22 +1723,27 @@ window.screen.addEventListener?.('change', resize);
 async function start() {
   hues.forEach(addBulbFilter);
   sheet.src = 'Images/Animation/bulb-frames.png';
-  await sheet.decode();
+  const poses = Object.values(hanging);
+  for (const pose of poses) {
+    pose.image.alt = '';
+    pose.image.draggable = false;
+    pose.image.src = 'Images/Animation/' + pose.file;
+  }
+  await Promise.all([sheet.decode(), ...poses.map(pose => pose.image.decode())]);
   frameCount = sheet.naturalWidth / frameW;
   if (frameCount !== footLift.length || sheet.naturalHeight !== frameH * 2) {
     throw new Error('전구 프레임 시트의 크기를 확인해 주세요.');
   }
   buildShadowSheet();
   bulbPool = Array.from({ length: total }, (_, i) => makeBulb(hues[i % hues.length]));
-  resize();
-  reset();
-  lastTime = performance.now();
-  requestAnimationFrame(frame);
+  decorateButton.disabled = infiniteButton.disabled = false;
 }
 
 start().catch(error => {
   console.error(error);
-  field.textContent = 'Images/Animation/bulb-frames.png 파일을 확인해 주세요.';
+  const alert = document.getElementById('loadError');
+  alert.hidden = false;
+  alert.textContent = 'Images/Animation 폴더의 bulb-frames.png와 대롱대롱_L.gif, 대롱대롱_R.gif를 확인해 주세요.';
 });
 </script>
 </body>
