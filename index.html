@@ -150,8 +150,22 @@
   #targets span {
     width: clamp(24px, 4vmin, 54px);
     aspect-ratio: 43 / 64;
+    transform-origin: top center;
     border-radius: 0 0 100px 100px;
     background: hsl(var(--hue) 98% 59%);
+  }
+  #roundCountdown {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    font-size: clamp(58px, 15vmin, 180px);
+    font-weight: 700;
+    line-height: 1;
+    color: white;
+    text-shadow: 0 .025em .09em #32170666, var(--white-glow);
+    pointer-events: none;
+    user-select: none;
   }
   #bin {
     position: absolute;
@@ -171,6 +185,7 @@
   /* 소등 시 유리의 발광만 남기고 바닥과 상자, 넓게 번지는 잔광은 감춘다. */
   body.dark { background: #000; }
   .dark #targets, .dark #bin > svg, .dark .shadows, .dark .bulb::before { visibility: hidden; }
+  .dark #field[inert] ~ #targets { visibility: visible; }
   .dark #bin { background: #000; filter: none; transition: none; }
   .dark #inside .bulb { background: none; }
   .dark .bulb canvas, .dark .bulb img { filter: var(--glass-only); }
@@ -281,6 +296,7 @@
   </div>
 </div>
 <div id="targets" role="img"><span></span><span></span><span></span></div>
+<div id="roundCountdown" role="status" aria-atomic="true" hidden></div>
 <button type="button" id="lightSwitch" aria-label="전등" aria-pressed="true" title="불 끄기">
   <svg viewBox="0 0 74 211" aria-hidden="true">
     <path class="cord" d="M33 -800H41V164H33Z"/>
@@ -334,6 +350,8 @@ const field = document.getElementById('field');
 const bin = document.getElementById('bin');
 const inside = document.getElementById('inside');
 const targets = document.getElementById('targets');
+const roundCountdown = document.getElementById('roundCountdown');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const lightSwitch = document.getElementById('lightSwitch');
 const playScreen = document.getElementById('playScreen');
 const winterScene = document.getElementById('winterScene');
@@ -369,6 +387,7 @@ const finalScore = document.getElementById('finalScore');
 const infiniteHelp = field.getAttribute('aria-label');
 const treeEditor = createTreeEditor(winterScene, createOrnamentSwing, playEffect);
 const roundDuration = 30000;
+const countdownBeat = 1000;
 let scene = 'menu', sceneVisit = 0, frameId = null;
 let roundEnds = 0, pausedAt = 0, tenthsLeft = 0;
 let totalScore = 0;
@@ -424,7 +443,7 @@ const largeScale = 1.05; // 손에 들거나 바구니와 스위치에 올라가
 const binLayer = total + Math.ceil(roundDuration / 1000 / switchTiming.off) + 1;
 bin.style.zIndex = binLayer;
 lightSwitch.style.zIndex = binLayer + 1;
-targets.style.zIndex = binLayer + 4;
+roundCountdown.style.zIndex = targets.style.zIndex = binLayer + 4;
 const shadowScaleX = 1.156, shadowScaleY = 2.116; // 바닥에 투영한 그림자의 가로·세로 배율
 // 2번 모니터(1920×1080)에서 참고 영역 539×493px의 평균 지름은 516px이다.
 const radiusRatio = 258 / Math.sqrt(1920 * 1080);
@@ -699,6 +718,33 @@ function chooseTargets() {
   targets.setAttribute('aria-label', `목표 색은 ${names.join(', ')}입니다.`);
 }
 
+// 숫자와 색표가 같은 시계를 사용해 일시정지와 재시작 때도 박자가 맞는다.
+function updateCountdown(msLeft) {
+  // 마감 시각을 더하고 빼며 생기는 소수점 오차로 첫 숫자가 4가 되지 않게 한다.
+  const ms = Math.min(targetCount * countdownBeat, Math.max(0, msLeft));
+  const count = Math.ceil(ms / countdownBeat);
+  const index = targetCount - count;
+  const digit = count ? String(count) : '';
+  if (roundCountdown.textContent !== digit) {
+    roundCountdown.textContent = digit;
+    roundCountdown.hidden = !count;
+    roundCountdown.style.scale = '';
+    field.inert = count > 0;
+    lightSwitch.disabled = count > 0;
+    for (let i = 0; i < targetCount; i++) {
+      const tab = targets.children[i];
+      tab.style.visibility = i > index ? 'hidden' : '';
+      tab.style.transform = '';
+    }
+  }
+  if (!count) return;
+  // 위쪽 모서리를 축으로 뒤로 접힌 색표가 아래로 펼쳐지며 감속한다.
+  const elapsed = count * countdownBeat - ms;
+  const t = reducedMotion.matches ? 1 : Math.min(1, elapsed / 560);
+  targets.children[index].style.transform = t < 1 ? `perspective(240px) rotateX(${-90 * (1 - t) ** 2}deg)` : '';
+  roundCountdown.style.scale = t < 1 ? 1 + .12 * (1 - t) ** 3 : '';
+}
+
 // 꾸미기는 담은 개수만 세고, 무한에서만 목표 색과 구성을 확인한다.
 function checkRound() {
   if (scene === 'collect') {
@@ -722,6 +768,7 @@ function setScore(points) {
 }
 
 function clearRound() {
+  updateCountdown(0);
   if (held) clearHeld();
   falling.clear();
   if (switchEvent) stopSwitchEvent();
@@ -786,7 +833,9 @@ function reset({ nextRound = false } = {}) {
   draw();
   // 모든 그림자를 전구보다 아래에 깐다. 몸이 겹쳐도 그림자가 다른 전구 위에 뜨지 않는다.
   field.replaceChildren(...bulbs.map(b => b.shadows), bin, ...bulbs.map(b => b.el));
-  roundEnds = performance.now() + roundDuration;
+  const intro = scene === 'infinite' ? targetCount * countdownBeat : 0;
+  if (intro) clearMouse();
+  roundEnds = performance.now() + intro + roundDuration;
   updateRoundClock();
 }
 
@@ -1510,13 +1559,13 @@ function frame(now) {
   const elapsed = Math.max(0, (now - lastTime) / 1000);
   const dt = Math.min(.05, elapsed);
   lastTime = now;
-  if (!paused) {
+  if (!paused && nextRoundIn > 0) {
+    nextRoundIn -= dt;
+    if (nextRoundIn <= 0) reset({ nextRound: true });
+  }
+  if (!paused && roundCountdown.hidden) {
     if (scene === 'collect' || scene === 'infinite') {
       updateBinMotion(dt);
-      if (nextRoundIn > 0) {
-        nextRoundIn -= dt;
-        if (nextRoundIn <= 0) reset({ nextRound: true });
-      }
       updateSwitchEvent(bulbOnSwitch() ? elapsed : dt);
     }
     // 걷기용 dt와 달리 진자는 실제 프레임 간격을 사용하며 커서가 멈춰도 계속 갱신한다.
@@ -1984,7 +2033,11 @@ async function finishInfinite() {
 function updateRoundClock() {
   if (document.body.inert) return true;
   if ((scene !== 'collect' && scene !== 'infinite') || paused || nextRoundIn > 0) return false;
-  tenthsLeft = Math.max(0, Math.ceil((roundEnds - performance.now()) / 100));
+  const remaining = roundEnds - performance.now();
+  if (scene === 'infinite' && (remaining > roundDuration || !roundCountdown.hidden)) {
+    updateCountdown(remaining - roundDuration);
+  }
+  tenthsLeft = Math.max(0, Math.ceil(Math.min(remaining, roundDuration) / 100));
   const display = scene === 'infinite' ? (tenthsLeft / 10).toFixed(1) + '초' :
     '00:' + String(Math.ceil(tenthsLeft / 10)).padStart(2, '0');
   if (timeLeft.textContent !== display) {
