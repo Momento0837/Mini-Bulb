@@ -635,8 +635,8 @@ function resize() {
   // 브라우저 상단 바가 있어도 기준 반경을 유지하고, 작은 창에서는 짧은 변의 30%로 제한한다.
   const displayArea = (screen.width || width) * (screen.height || height);
   const baseRadius = Math.min(radiusRatio * Math.sqrt(displayArea), Math.min(width, height) * .3);
-  // 작은 창에서도 기준 반경에서 40px를 빼고, 거리 계산에 필요한 최소 1px는 남긴다.
-  alertRadius = Math.max(1, baseRadius - 40);
+  // 창 크기에 맞춘 기준 반경에서 70px를 뺀다. 1920×1080에서는 188px다.
+  alertRadius = Math.max(1, baseRadius - 70);
   panicRadius = alertRadius * .65;
   const maxBaseWidth = Math.floor(binRect.width * baseWidthLimit);
   const baseWidth = Math.min(Math.round(size * 1.32), maxBaseWidth);
