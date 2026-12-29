@@ -200,7 +200,7 @@
   .dark #lightSwitch .loop { fill: #48443e; }
   .dark #lightSwitch:is(:hover, :focus-visible) .loop { fill: #938b7b; }
 </style>
-<link rel="stylesheet" href="screens.css">
+<link rel="stylesheet" href="screens.css?v=0def3c15">
 </head>
 <body data-scene="menu">
 <audio id="music" loop preload="auto"></audio>
@@ -326,7 +326,7 @@
 </div>
 </div>
 <footer id="copyright" lang="en">© 2026 Sutza. All rights reserved.</footer>
-<script src="tree-editor.js"></script>
+<script src="tree-editor.js?v=7bc45d9a"></script>
 <script>
 'use strict';
 
@@ -380,8 +380,8 @@ const shadowSheet = document.createElement('canvas');
 const frameW = 109, frameH = 194;
 // 각 원화에서 유리와 소켓의 경계를 잡고, 빛은 유리 중심에 유지한다.
 const hanging = {
-  left:  { image: new Image(), file: '대롱대롱_L.gif', gripX: 76.5, gripY: 121.5, lightX: 45, lightY: 88 },
-  right: { image: new Image(), file: '대롱대롱_R.gif', gripX: 32.5, gripY: 120, lightX: 66, lightY: 89 }
+  left:  { image: new Image(), file: '대롱대롱_L.gif?v=de8ddff5', gripX: 76.5, gripY: 121.5, lightX: 45, lightY: 88 },
+  right: { image: new Image(), file: '대롱대롱_R.gif?v=34288e11', gripX: 32.5, gripY: 120, lightX: 66, lightY: 89 }
 };
 const hangingTop = 37, hangingBottom = 167; // 두 GIF의 투명 여백을 제외한 세로 범위
 // 발 영역은 원본 하단 52px에서 좌우 투명 여백을 각각 20px씩 제외한다.
