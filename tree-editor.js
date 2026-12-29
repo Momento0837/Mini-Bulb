@@ -229,6 +229,9 @@ function createSnowfall(canvas) {
     canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = ctx.strokeStyle = '#fff';
+    // 그림자 흐림은 캔버스 배율을 따르지 않는다. 결정과 작은 눈 점 모두 중심에서 흰빛이 번지게 한다.
+    ctx.shadowColor = 'rgb(255 255 255 / 80%)';
+    ctx.shadowBlur = unit * .008 * dpr;
     ctx.lineCap = 'round';
     ctx.lineWidth = .17;
     const count = Math.max(24, Math.min(110, Math.round(w * h / 14000)));

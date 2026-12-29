@@ -19,6 +19,9 @@ body {
   --white-glow: 0 0 .12em rgb(255 255 255 / 28%), 0 0 .36em rgb(255 255 255 / 14%);
   --scale-ease: cubic-bezier(.25, .6, .35, 1);
   --pad: clamp(9px, 2vmin, 28px);
+  --credit-right: max(var(--pad), env(safe-area-inset-right));
+  --credit-bottom: max(clamp(5px, .95vmin, 14px), env(safe-area-inset-bottom));
+  --credit-size: min(5vw, clamp(10px, 1.6vmin, 15px));
   --menu-tree-height: min(88.5vh, 182vw);
   --finished-tree-height: min(var(--menu-tree-height), 100vh - 68px);
 }
@@ -34,17 +37,92 @@ button:focus-visible { outline: 3px solid #ffe587; outline-offset: 4px; }
 #playScreen { position: fixed; inset: 0; overflow: clip; }
 #copyright {
   position: fixed;
-  right: max(var(--pad), env(safe-area-inset-right));
-  bottom: max(clamp(5px, .95vmin, 14px), env(safe-area-inset-bottom));
+  right: var(--credit-right);
+  bottom: var(--credit-bottom);
   z-index: 21;
   color: #fff;
   opacity: .3;
   text-shadow: var(--white-glow);
-  font-size: min(5vw, clamp(10px, 1.6vmin, 15px));
+  font-size: var(--credit-size);
   line-height: 1.2;
   white-space: nowrap;
   pointer-events: none;
   user-select: none;
+}
+#licenseButton, #licenseDialog button {
+  position: absolute;
+  padding: .35em 0 .35em .5em;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  text-shadow: var(--white-glow);
+  transform-origin: right center;
+}
+#licenseButton {
+  right: var(--credit-right);
+  bottom: calc(var(--credit-bottom) + 1.2 * var(--credit-size) + 2px);
+  font-size: clamp(13px, 1.7vmin, 18px);
+  color: rgb(255 255 255 / 75%);
+}
+#licenseButton:is(:hover, :focus-visible) { color: white; }
+#licenseDialog {
+  --inset: clamp(18px, 4vmin, 42px);
+  box-sizing: border-box;
+  width: min(30em, 100vw - 32px);
+  max-height: calc(100dvh - 24px);
+  padding: var(--inset);
+  border: 0;
+  background: transparent;
+  color: white;
+  font-size: clamp(15px, min(2.3vh, 2vw), 20px);
+  line-height: 1.48;
+  word-break: keep-all;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  text-shadow: var(--white-glow);
+  user-select: text;
+}
+#licenseDialog::backdrop { background: transparent; }
+/* 글자와 링크는 선명하게 남기고 검은 바탕만 50% 곱하기로 합성한다. */
+#licenseDialog::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #000;
+  mix-blend-mode: multiply;
+  opacity: .5;
+  pointer-events: none;
+}
+#licenseDialog h2 { margin: 0; font-size: 1.55em; line-height: 1.2; }
+#licenseDialog button { top: var(--inset); right: var(--inset); line-height: 1.2; }
+#licenseDialog h3 { margin: 1.05em 0 .25em; font-size: 1.1em; }
+#licenseDialog p { margin: .35em 0 0; }
+#licenseDialog a {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+#licenseDialog a:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+/* 트리 오른쪽에 자리가 없으면 창을 중앙에 열고 뒤에 겹치는 모드 버튼은 잠시 숨긴다. */
+@media (min-width: 760px) and (min-aspect-ratio: 7/5) {
+  #licenseDialog {
+    width: min(30em, 50vw - 2 * var(--menu-tree-height) / 7 - 2 * var(--credit-right));
+    margin-right: var(--credit-right);
+  }
+}
+@media (width < 760px), (aspect-ratio < 7/5) {
+  #mainMenu:has(#licenseDialog[open]) .modes { visibility: hidden; }
+}
+@media (max-height: 430px) {
+  #licenseDialog {
+    --inset: clamp(12px, 4vmin, 16px);
+    font-size: clamp(12px, 4.2vh, 14px);
+    line-height: 1.36;
+  }
+  #licenseDialog h3 { margin-top: .72em; }
+  #licenseDialog p { margin-top: .22em; }
 }
 /* 두 밤하늘의 혼합 비율을 메뉴와 결과 버튼에도 쓴다. 모션 줄이기에서는 중간색이다. */
 @property --sky-mix {
@@ -142,13 +220,21 @@ button:focus-visible { outline: 3px solid #ffe587; outline-offset: 4px; }
   rotate: -90deg;
   filter: url(#hue-0);
 }
-#treeStand, #treeReflection {
+#treeStand, #treeGlow, #treeReflection {
   position: absolute;
   left: 50%;
   bottom: var(--tree-bottom);
   translate: -50% 0;
   height: var(--tree-height);
   aspect-ratio: 4 / 7;
+}
+/* 원화의 알파로만 빛을 만든다. Add 합성에서 검정은 배경에 영향을 주지 않는다. */
+#treeGlow {
+  --glow-color: color-mix(in srgb, var(--blue-bottom), var(--violet-bottom) var(--sky-mix));
+  filter: brightness(0) drop-shadow(0 0 clamp(6px, 1.85vmin, 32px) var(--glow-color));
+  mix-blend-mode: plus-lighter;
+  opacity: .22;
+  pointer-events: none;
 }
 /* 별의 중심은 원화의 (343, 61) 부근이다. 원화 뒤에서만 빛이 번진다. */
 #treeStand::before {
@@ -166,7 +252,7 @@ button:focus-visible { outline: 3px solid #ffe587; outline-offset: 4px; }
 #treeStand > img { pointer-events: none; }
 /* 이미지 준비 중에는 배경만 보인다. 메인에 들어올 때마다 트리 밑단을 축으로 세운다. */
 #winterScene.loading > * { visibility: hidden; }
-[data-scene="clearing"] #treeStand,
+[data-scene="clearing"] :is(#treeStand, #treeGlow),
 [data-scene="decorate"] .opening :is(#decorControls, #branches),
 [data-scene="decorate"] .opening ~ #cornerTools { visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
@@ -187,11 +273,11 @@ button:focus-visible { outline: 3px solid #ffe587; outline-offset: 4px; }
     perspective-origin: 50% 100%;
   }
   /* 첫 프레임은 양 끝의 중간인 직립 상태다. 반사는 같은 기울기를 상하 반전한다. */
-  #treeStand, #treeReflection::after {
+  #treeStand, #treeGlow, #treeReflection::after {
     transform-origin: 50% 100%;
     animation: swayTree 3s ease-in-out -1.5s infinite alternate;
   }
-  .opening #treeStand, .opening #treeReflection::after {
+  .opening #treeStand, .opening #treeGlow, .opening #treeReflection::after {
     animation: standTree var(--tree-duration) linear var(--tree-delay) both;
   }
   .opening #gameTitle {
@@ -210,7 +296,7 @@ button:focus-visible { outline: 3px solid #ffe587; outline-offset: 4px; }
   .opening .modes {
     animation: raiseButtons 500ms ease-out var(--tree-ready) both;
   }
-  .opening #snowBank {
+  .opening :is(#snowBank, #licenseButton) {
     animation: revealGreeting 500ms ease-out var(--tree-ready) both;
   }
   #treeStand::before {
@@ -565,7 +651,7 @@ button:focus-visible { outline: 3px solid #ffe587; outline-offset: 4px; }
 }
 @keyframes fadeGameOut { to { opacity: 0; } }
 @keyframes fadeScoreIn { from { opacity: 0; } }
-[data-scene="result"] #treeStand { display: none; }
+[data-scene="mobile"] #treeGlow, [data-scene="result"] :is(#treeStand, #treeGlow) { display: none; }
 #infiniteResult {
   position: absolute;
   inset: 0;
@@ -783,7 +869,7 @@ button:focus-visible { outline: 3px solid #ffe587; outline-offset: 4px; }
   [data-scene="finishing"] :is(#stock, #emptyRetry, #decorStatus) {
     animation: exitBottom 420ms ease-in both;
   }
-  [data-scene="finished"] :is(#treeStand, #treeReflection) {
+  [data-scene="finished"] :is(#treeStand, #treeGlow, #treeReflection) {
     transition: height 850ms cubic-bezier(.22, .61, .36, 1), bottom 850ms cubic-bezier(.22, .61, .36, 1);
   }
   #christmasTitle {
