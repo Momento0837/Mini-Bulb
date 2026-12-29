@@ -429,7 +429,7 @@ const shadowScaleX = 1.156, shadowScaleY = 2.116; // 바닥에 투영한 그림�
 // 2번 모니터(1920×1080)에서 참고 영역 539×493px의 평균 지름은 516px이다.
 const radiusRatio = 258 / Math.sqrt(1920 * 1080);
 const avoidChance = .8; // 일찍 도망치는 확률. 더 가까워지면 모두 피한다.
-const sprintSpeed = 6.4; // 초당 size 단위
+const sprintSpeed = 6.08; // 마우스 회피 최고 속도 (초당 size 단위)
 const mouse = { x: Infinity, y: Infinity, time: -Infinity };
 let alertRadius, panicRadius;
 // 직선 퇴로가 막히면 수평 또는 대각선으로 빠진다.
