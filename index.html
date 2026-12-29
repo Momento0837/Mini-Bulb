@@ -3,16 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>꼬마전구</title>
+<title>꼬마전구 대소동</title>
 <style>
   body { margin: 0; overflow: hidden; background: #292929; }
   #field {
+    --paper-side: #ffbf90;
+    --paper-back: #d6a079;
+    --paper-floor: #ffd9c5;
     position: absolute;
     inset: 0;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
+  }
+  /* 배경 상자는 뒤판과 바닥만 화면 양끝까지 이어진다. */
+  body:not(.dark) #field::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-top: var(--back-height) solid var(--paper-back);
+    background: var(--paper-floor);
+    filter: brightness(.54) saturate(1.1);
+    pointer-events: none;
   }
   .bulb, .shadows {
     --turn-duration: 500ms;
@@ -57,7 +70,7 @@
   .bulb canvas, .bulb img { filter: var(--glass); }
   /* 집기 판정은 유리 몸통에서 소켓까지로 한정한다. 발 충돌은 별도로 계산한다. */
   .bulb { pointer-events: none; }
-  #field:not(.carrying) .bulb:not(.travelling)::after {
+  #field:not(.carrying) .bulb:not(.travelling, .falling)::after {
     content: "";
     position: absolute;
     inset: 27% 18% 20%;
@@ -73,8 +86,8 @@
     background: radial-gradient(ellipse 34% 5% at 50% var(--ground), #783e0052, transparent);
   }
   .bulb.held { width: var(--held-width); height: var(--held-height); }
-  .bulb.held .turn { display: none; }
-  .bulb.held img { display: block; width: 100%; height: 100%; }
+  .bulb:is(.held, .falling) .turn { display: none; }
+  .bulb:is(.held, .falling) img { display: block; width: 100%; height: 100%; }
   .shadows { pointer-events: none; }
   .shadow {
     position: absolute;
@@ -145,7 +158,7 @@
     top: 100%;
     translate: -50% 0;
     width: min(84%, 68.4vh);
-    transform: translateY(-60%);
+    transform: translateY(var(--bin-y, -60%));
     isolation: isolate;
     filter: drop-shadow(0 4px 3px #0003);
     transition: filter 180ms ease-out;
@@ -154,36 +167,6 @@
   #bin > svg { display: block; width: 100%; pointer-events: none; }
   #inside { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 
-  /* 상자 모서리 바깥으로만 빛이 샌다. 터치 영역은 희미한 빛보다 넓게 잡는다. */
-  #glint {
-    display: none;
-    position: absolute;
-    z-index: 3;
-    translate: -50% -50%;
-    width: clamp(48px, calc(var(--sprite-width) * .46), 84px);
-    aspect-ratio: 1;
-    cursor: grab;
-    border-radius: 50%;
-  }
-  .dark #bin.has-hidden #glint { display: block; }
-  .carrying #glint { pointer-events: none; }
-  #glint::before {
-    content: "";
-    position: absolute;
-    inset: 25% 0 50%;
-    pointer-events: none;
-    --color: var(--hue) 100% 53%;
-    background: radial-gradient(ellipse 50% 105% at 50% 100%,
-      hsl(var(--color) / .71), hsl(var(--color) / .56) 10%,
-      hsl(var(--color) / .41) 20%, hsl(var(--color) / .18) 38%,
-      hsl(var(--color) / .07) 57%, hsl(var(--color) / .026) 78%, transparent);
-    animation: glintBreath var(--breath);
-  }
-  @keyframes glintBreath {
-    from { opacity: .83; }
-    to { opacity: 1; }
-  }
-  .paused #glint::before { animation-play-state: paused; }
   /* 소등 시 유리의 발광만 남기고 바닥과 상자, 넓게 번지는 잔광은 감춘다. */
   body.dark { background: #000; }
   .dark #targets, .dark #bin > svg, .dark .shadows, .dark .bulb::before { visibility: hidden; }
@@ -219,14 +202,30 @@
 <link rel="stylesheet" href="screens.css">
 </head>
 <body data-scene="menu">
+<audio id="music" loop preload="auto"></audio>
 <svg width="0" height="0" aria-hidden="true"><defs id="tints"></defs></svg>
-<main id="winterScene">
+<div id="gameScreens">
+<main id="winterScene" class="loading">
+  <section id="mobileNotice" aria-labelledby="mobileTitle" hidden>
+    <h1 id="mobileTitle">모바일은 지원하지 않아요 ㅠ_ㅠ</h1>
+    <p lang="en">Sorry, this game isn’t supported on mobile.</p>
+    <div class="seated-bulb">
+      <img width="109" height="194" alt="엉덩방아를 찧은 꼬마전구" draggable="false">
+    </div>
+  </section>
+  <div id="treeReflection" aria-hidden="true"></div>
   <div id="treeStand">
-    <img src="Images/Tree.png" width="692" height="1211" alt="금빛 별과 빨간 리본이 달린 크리스마스트리" draggable="false">
+    <img width="692" height="1211" alt="금빛 별과 빨간 리본이 달린 크리스마스트리" draggable="false">
     <div id="branches"></div>
+    <div id="skyOrnaments" role="group" aria-label="트리 바깥의 전구"></div>
   </div>
+  <canvas id="snowfall" aria-hidden="true" hidden></canvas>
   <section id="mainMenu" aria-labelledby="gameTitle">
-    <h1 id="gameTitle">"꼬마"전구</h1>
+    <svg id="snowBank" viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 3Q28 0 63 3T134 2T220 4Q252 6 296 3T366 2T457 4Q506 1 565 3T643 3T721 2Q760 1 801 4T883 3T948 2Q980 5 1000 3V10H0Z"/>
+    </svg>
+    <div id="menuRunners" aria-hidden="true" hidden></div>
+    <h1 id="gameTitle">꼬마전구 대소동</h1>
     <div class="modes">
       <button type="button" id="decorateButton" disabled>꾸미기</button>
       <button type="button" id="infiniteButton" disabled>무한</button>
@@ -234,34 +233,41 @@
     <p id="loadError" role="alert" hidden></p>
   </section>
   <section id="decorControls" aria-label="트리 꾸미기" hidden>
-    <h2 id="decorStatus" tabindex="-1" aria-live="polite"></h2>
+    <h2 id="decorStatus" aria-live="polite"></h2>
+    <button type="button" id="finishButton">완성</button>
     <button type="button" id="retryButton" class="icon-button" aria-label="다시 모으기" title="다시 모으기">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4 10a8.3 8.3 0 1 1 1 7"/></svg>
     </button>
     <div id="stock" role="group" aria-label="모은 전구"></div>
     <button type="button" id="emptyRetry" hidden>다시 모으기</button>
   </section>
+  <section id="celebration" aria-labelledby="christmasTitle" hidden>
+    <h2 id="christmasTitle" tabindex="-1" lang="en">Merry Christmas!</h2>
+    <button type="button" id="collectAgainButton">전구 다시 줍기</button>
+    <button type="button" id="returnButton">메인화면으로</button>
+  </section>
+  <section id="infiniteResult" aria-labelledby="resultTitle" hidden>
+    <h2 id="resultTitle">시간 종료</h2>
+    <p>누적 점수 <strong id="finalScore"></strong></p>
+    <div class="modes">
+      <button type="button" id="infiniteRetry" aria-describedby="resultTitle finalScore">다시 하기</button>
+      <button type="button" id="infiniteHome">메인화면으로</button>
+    </div>
+  </section>
 </main>
 <div id="playScreen" tabindex="-1" hidden>
-<div id="field" aria-label="위에 표시된 세 색의 전구를 두 개씩 종이 상자에 모으세요. 넣은 전구는 다시 눌러 꺼낼 수 있습니다. 스페이스로 일시정지, R로 다시 시작">
+<div id="field" aria-label="30초 안에 위에 표시된 세 색의 전구만 두 개씩 상자에 모으세요. 남은 0.1초마다 1점을 얻습니다. 넣은 전구는 다시 눌러 꺼낼 수 있습니다. 스페이스로 일시정지, R로 점수를 초기화하고 다시 시작">
   <div id="bin" role="group" aria-label="종이 상자">
     <svg viewBox="0 0 479 322" aria-hidden="true">
-      <rect width="479" height="322" fill="#ffbf90"/>
-      <rect x="10.5" width="458" height="105" fill="#d6a079"/>
-      <rect x="10.5" y="105" width="458" height="185" fill="#ffd9c5"/>
+      <rect width="479" height="322" fill="var(--paper-side)"/>
+      <rect x="10.5" width="458" height="105" fill="var(--paper-back)"/>
+      <rect x="10.5" y="105" width="458" height="185" fill="var(--paper-floor)"/>
     </svg>
     <div id="inside"></div>
-    <div id="glint" aria-hidden="true"></div>
+    <span id="scoreGain" aria-hidden="true" hidden></span>
   </div>
 </div>
 <div id="targets" role="img"><span></span><span></span><span></span></div>
-<div id="collectionHud" hidden>
-  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8.5"/><path d="M10 1h4m-2 0v3m0 4v5l3 2"/></svg>
-  <time id="timeLeft" role="timer" aria-label="남은 시간">00:30</time>
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17C9 14 5 13 5 8a7 7 0 0 1 14 0c0 5-4 6-4 9ZM9 20h6m-4 3h2"/></svg>
-  <output id="collectedCount" aria-label="모은 목표 전구 수">0 / 6</output>
-</div>
-
 <button type="button" id="lightSwitch" aria-label="전등" aria-pressed="true" title="불 끄기">
   <svg viewBox="0 0 74 211" aria-hidden="true">
     <path class="cord" d="M33 -800H41V164H33Z"/>
@@ -269,9 +275,44 @@
   </svg>
 </button>
 </div>
-<button type="button" id="homeButton" class="icon-button" aria-label="메인으로" title="메인으로 (Esc)" hidden>
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 11 10-9 10 9m-17-2v12h5v-7h4v7h5V9"/></svg>
-</button>
+<div id="cornerTools">
+  <div id="collectionHud" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8.5"/><path d="M10 1h4m-2 0v3m0 4v5l3 2"/></svg>
+    <time id="timeLeft" role="timer" aria-label="남은 시간">00:30</time>
+    <svg class="count-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17C9 14 5 13 5 8a7 7 0 0 1 14 0c0 5-4 6-4 9ZM9 20h6m-4 3h2"/></svg>
+    <output id="collectedCount" aria-label="모은 전구 수">0개</output>
+    <output id="score" aria-label="누적 점수" hidden>0점</output>
+  </div>
+  <button type="button" id="homeButton" class="icon-button" aria-label="메인으로" title="메인으로 (Esc)" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 11 10-9 10 9m-17-2v12h5v-7h4v7h5V9"/></svg>
+  </button>
+  <div id="soundControls" role="group" aria-label="소리" hidden>
+    <button type="button" class="icon-button" id="muteButton" aria-label="음소거" aria-pressed="false" title="음소거">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 9h4l5-4v14l-5-4H3z"/>
+        <path class="waves" d="M16 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>
+        <path class="muted" d="m16 9 6 6m0-6-6 6"/>
+        <path class="play" d="M17 8l5 4-5 4z" fill="currentColor"/>
+      </svg>
+    </button>
+    <button type="button" class="icon-button" id="volumeButton" aria-label="음량 조절" aria-controls="volumePanel" aria-expanded="false" title="음량 조절">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 7h4m5 0h9M3 17h9m5 0h4"/>
+        <circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/>
+      </svg>
+    </button>
+    <div id="volumePanel" hidden>
+      <label for="volumeSlider">배경음악</label>
+      <input id="volumeSlider" type="range" min="0" max="100" value="50" aria-label="배경음악 음량">
+      <output id="volumeValue" for="volumeSlider">50%</output>
+      <label for="effectSlider">효과음</label>
+      <input id="effectSlider" type="range" min="0" max="100" value="30" aria-label="효과음 음량">
+      <output id="effectValue" for="effectSlider">30%</output>
+    </div>
+  </div>
+</div>
+</div>
+<footer id="copyright" lang="en">© 2026 Sutza. All rights reserved.</footer>
 <script src="tree-editor.js"></script>
 <script>
 'use strict';
@@ -279,24 +320,45 @@
 const field = document.getElementById('field');
 const bin = document.getElementById('bin');
 const inside = document.getElementById('inside');
-const glint = document.getElementById('glint');
 const targets = document.getElementById('targets');
 const lightSwitch = document.getElementById('lightSwitch');
 const playScreen = document.getElementById('playScreen');
 const winterScene = document.getElementById('winterScene');
+const treeStand = document.getElementById('treeStand');
 const mainMenu = document.getElementById('mainMenu');
+const gameTitle = document.getElementById('gameTitle');
 const decorControls = document.getElementById('decorControls');
+const finishButton = document.getElementById('finishButton');
+const celebration = document.getElementById('celebration');
+const christmasTitle = document.getElementById('christmasTitle');
+const music = document.getElementById('music');
+const soundControls = document.getElementById('soundControls');
+const muteButton = document.getElementById('muteButton');
+const volumeButton = document.getElementById('volumeButton');
+const volumePanel = document.getElementById('volumePanel');
+const volumeSlider = document.getElementById('volumeSlider');
+const volumeValue = document.getElementById('volumeValue');
+const effectSlider = document.getElementById('effectSlider');
+const effectValue = document.getElementById('effectValue');
+const snowfall = createSnowfall(document.getElementById('snowfall'));
+const menuRunners = createMenuRunners(document.getElementById('menuRunners'));
 const decorateButton = document.getElementById('decorateButton');
 const infiniteButton = document.getElementById('infiniteButton');
 const homeButton = document.getElementById('homeButton');
 const collectionHud = document.getElementById('collectionHud');
 const timeLeft = document.getElementById('timeLeft');
 const collectedCount = document.getElementById('collectedCount');
+const scoreDisplay = document.getElementById('score');
+const scoreGain = document.getElementById('scoreGain');
+const infiniteResult = document.getElementById('infiniteResult');
+const infiniteRetry = document.getElementById('infiniteRetry');
+const finalScore = document.getElementById('finalScore');
 const infiniteHelp = field.getAttribute('aria-label');
-const treeEditor = createTreeEditor(winterScene);
-const collectionDuration = 30000;
-let scene = 'menu', frameId = null;
-let collectionEnds = 0, pausedAt = 0;
+const treeEditor = createTreeEditor(winterScene, createOrnamentSwing, playEffect);
+const roundDuration = 30000;
+let scene = 'menu', sceneVisit = 0, frameId = null;
+let roundEnds = 0, pausedAt = 0, tenthsLeft = 0;
+let totalScore = 0;
 
 let dark = false;
 // 오른쪽.gif와 왼쪽.gif의 프레임을 순서대로 한 줄씩 담은 투명 시트.
@@ -324,18 +386,18 @@ let frameCount;
 const hues = [0, 30, 56, 122, 220, 275]; // 빨강, 주황, 노랑, 초록, 파랑, 보라
 const colorNames = ['빨강', '주황', '노랑', '초록', '파랑', '보라'];
 const targetCount = targets.childElementCount;
-const hideRadius = 50, hideChance = .2, exitChance = .002;
-const switchChance = .001;
+const switchChance = .0012; // 두 모드 모두 바구니 전체 기준으로 화면 프레임당 0.12%
 // 상자에서 출발한 순간부터 각 동작이 시작되는 시점(초).
 const switchTiming = { out: .45, peek: .57, jump: 1.08, land: 1.56, off: 1.68, blink: 2.02 };
-const flash = .12, secondFlash = .30, blinkRest = 3;
-const hopStart = switchTiming.blink + 2 * (secondFlash + flash) + blinkRest;
+const flash = .12, secondFlash = switchTiming.blink + .30;
+const blinkEnd = secondFlash + flash;
+const hopStart = blinkEnd + 3; // 두 번째로 다시 켜진 뒤 3초 후에 바로 뛰어내린다.
 const hopDuration = .56;
 let switchEvent = null, switchPath;
 const packed = [];
 let targetHues = [];
 let binRect, floor, interior;
-const lift = { amount: 0, moving: false, lowered: 0, raised: 0 };
+const lift = { amount: 0, lowered: 0, raised: 0 };
 let nextRoundIn = 0;
 const perColor = 2;
 const total = hues.length * perColor;
@@ -343,9 +405,10 @@ const referenceScale = 1.2;
 // 상자 안에서 3% 더 크게 보이던 시점의 폭 상한을 유지해 긴 창에서도 바닥 전구 크기가 바뀌지 않게 한다.
 const baseWidthLimit = .225 / (referenceScale * 1.03);
 const spriteScale = referenceScale * .63; // 기존 70%에서 가로와 세로를 각각 10% 더 줄인다.
-const heldScale = 1.05; // 집었을 때만 5% 키운다.
+const largeScale = 1.05; // 손에 들거나 바구니와 스위치에 올라가 있는 동안의 크기
 // 바닥 → 상자 → 스위치 → 스위치에 올라탄 전구 → 집은 전구 순으로 그린다.
-const binLayer = total + 1;
+// 꾸미기에서 나온 전구도 바구니 아래에 그린다. 다음 출발까지는 최소한 소등 시간이 걸린다.
+const binLayer = total + Math.ceil(roundDuration / 1000 / switchTiming.off) + 1;
 bin.style.zIndex = binLayer;
 lightSwitch.style.zIndex = binLayer + 1;
 targets.style.zIndex = binLayer + 4;
@@ -363,14 +426,16 @@ const escapeRoutes = [-65, -45, 0, 45, 65].flatMap(deg => {
 });
 let bulbPool = [];
 const bulbs = [];
-let held = null, hiding = null;
+let held = null;
+const falling = new Map();
+const rebound = { squash: .06, duration: .2, height: .16 }; // 초 단위, 높이는 전구 키에 대한 비율
 let walking = [];
 
 function refreshWalkers() {
-  walking = bulbs.filter(b => b !== held?.bulb && b !== hiding?.bulb && b !== switchEvent?.bulb);
+  walking = bulbs.filter(b => b !== held?.bulb && !falling.has(b) && b !== switchEvent?.bulb);
 }
 const random = (min, max) => min + Math.random() * (max - min);
-let width, height, size, spriteW, spriteH, heldW, heldH;
+let width, height, size, spriteW, spriteH, largeW, largeH;
 let paused = false;
 let lastTime = performance.now();
 
@@ -455,19 +520,21 @@ function makeFaces(el) {
   });
 }
 
-function makeBulb(hue) {
+function makeBulb(hue, withShadows = true) {
   const el = document.createElement('div');
   el.className = 'bulb';
   el.style.setProperty('--glass', 'url(#hue-' + hue + ')');
   el.style.setProperty('--glass-only', 'url(#glass-' + hue + ')');
   el.style.setProperty('--hue', hue);
-  const shadows = document.createElement('div');
-  shadows.className = 'shadows';
-  shadows.setAttribute('aria-hidden', 'true');
   // 전구마다 주기와 시작 시점은 다르게, 같은 전구의 빛과 앞뒤 그림자는 한 박자로 맞춘다.
   const halfCycle = random(1.9, 2.3);
   const breath = `${halfCycle}s ease-in-out ${random(-2 * halfCycle, 0)}s infinite alternate`;
   el.style.setProperty('--breath', breath);
+  const faces = makeFaces(el);
+  if (!withShadows) return { el, hue, faces };
+  const shadows = document.createElement('div');
+  shadows.className = 'shadows';
+  shadows.setAttribute('aria-hidden', 'true');
   shadows.style.setProperty('--breath', breath);
   const shadowFaces = ['back', 'front'].map(side => {
     const shadow = document.createElement('div');
@@ -475,7 +542,14 @@ function makeBulb(hue) {
     shadows.append(shadow);
     return makeFaces(shadow);
   });
-  return { el, hue, shadows, faces: makeFaces(el), shadowFaces };
+  return { el, hue, shadows, faces, shadowFaces };
+}
+
+function drawFaces(faces, source, index) {
+  faces.forEach((ctx, row) => {
+    ctx.clearRect(0, 0, frameW, frameH);
+    ctx.drawImage(source, index * frameW, row * frameH, frameW, frameH, 0, 0, frameW, frameH);
+  });
 }
 
 function drawSprite(b) {
@@ -484,6 +558,8 @@ function drawSprite(b) {
   b.frameIndex = index;
   const lift = footLift[index] / peakLift;
   b.el.style.setProperty('--light-y', (45 - 7.5 * lift) + '%');
+  drawFaces(b.faces, sheet, index);
+  if (!b.shadows || b.el.parentElement === inside) return;
   // 앞 그림자는 점프 중에도 발바닥 선에서 시작하고 뒤 그림자는 기존 착지선을 유지한다.
   b.shadows.style.setProperty('--foot-y', (100 * (groundLine - footLift[index]) / frameH) + '%');
   const widthScale = 1 - .18 * lift, lengthScale = 1 - .15 * lift;
@@ -492,13 +568,7 @@ function drawSprite(b) {
     ` scale(${widthScale}, ${lengthScale})`);
 
   // 본체와 앞뒤 그림자가 회전할 때도 같은 프레임과 방향을 보여 준다.
-  for (const faces of [b.faces, ...b.shadowFaces]) {
-    const source = faces === b.faces ? sheet : shadowSheet;
-    faces.forEach((ctx, row) => {
-      ctx.clearRect(0, 0, frameW, frameH);
-      ctx.drawImage(source, index * frameW, row * frameH, frameW, frameH, 0, 0, frameW, frameH);
-    });
-  }
+  for (const faces of b.shadowFaces) drawFaces(faces, shadowSheet, index);
 }
 
 // 바닥과 상자 안은 발 충돌을 공유하되, 각자 다른 크기와 이동 범위를 사용한다.
@@ -508,28 +578,18 @@ function walkingArea(container, w, h, left, right, top, bottom) {
   return { w, h, left, right, top, bottom, footW: w * footCols / frameW, footH: h * footRows / frameH, blocks: [] };
 }
 
-// 화면에 보이는 상자 높이와 숨기 거리, 상자 안의 포인터 좌표를 매 프레임 맞춘다.
+// 매 프레임 상자의 화면 위치와 입력 판정에 같은 좌표를 쓴다.
 function positionBin() {
   const t = lift.amount * lift.amount * (3 - 2 * lift.amount);
   binRect.y = lift.lowered + (lift.raised - lift.lowered) * t;
-  bin.style.transform = `translateY(${binRect.top - height}px)`;
+  bin.style.setProperty('--bin-y', (binRect.top - height) + 'px');
 }
 
 function updateBinMotion(dt) {
   const target = held || nextRoundIn > 0 ? 1 : 0;
-  lift.moving = lift.amount !== target;
-  if (!lift.moving) return;
-  if (hiding && !hiding.fleeing) leaveHiding(true);
-  const oldTop = binRect.top;
+  if (lift.amount === target) return;
   lift.amount = target ? Math.min(1, lift.amount + dt / .38) : Math.max(0, lift.amount - dt / .44);
   positionBin();
-  // 뒷벽 쪽에서 뛰어나오는 전구가 올라오는 상자에 다시 가리지 않도록 한다.
-  if (hiding && !hiding.path.side && binRect.top < oldTop) {
-    const b = hiding.bulb;
-    const dy = Math.max(floor.top - b.y, binRect.top - oldTop);
-    b.y += dy;
-    hiding.path.entryY += dy;
-  }
 }
 
 function resize() {
@@ -543,22 +603,25 @@ function resize() {
   // 브라우저 상단 바가 있어도 기준 반경을 유지하고, 작은 창에서는 짧은 변의 30%로 제한한다.
   const displayArea = (screen.width || width) * (screen.height || height);
   const baseRadius = Math.min(radiusRatio * Math.sqrt(displayArea), Math.min(width, height) * .3);
-  // 작은 창에도 동일하게 10px를 빼고, 거리 비율을 계산할 때 0으로 나누지 않도록 한다.
-  alertRadius = Math.max(1, baseRadius - 10);
+  // 작은 창에서도 기준 반경에서 40px를 빼고, 거리 계산에 필요한 최소 1px는 남긴다.
+  alertRadius = Math.max(1, baseRadius - 40);
   panicRadius = alertRadius * .65;
   const maxBaseWidth = Math.floor(binRect.width * baseWidthLimit);
   const baseWidth = Math.min(Math.round(size * 1.32), maxBaseWidth);
   spriteW = baseWidth * spriteScale;
   spriteH = Math.round(baseWidth * frameH / frameW) * spriteScale;
-  heldW = spriteW * heldScale;
-  heldH = spriteH * heldScale;
-  field.style.setProperty('--held-width', heldW + 'px');
-  field.style.setProperty('--held-height', heldH + 'px');
-  // 위쪽 색표가 걸어 다니는 전구의 유리 끝을 가리지 않도록 여백을 둔다.
+  largeW = spriteW * largeScale;
+  largeH = spriteH * largeScale;
+  field.style.setProperty('--held-width', largeW + 'px');
+  field.style.setProperty('--held-height', largeH + 'px');
+  // 바구니와 같은 비율로 키우되 넓은 화면에서 뒤판은 화면 높이의 1/5까지만 보인다.
+  const backHeight = Math.round(Math.min(width * 105 / 479, height * .2));
+  field.style.setProperty('--back-height', backHeight + 'px');
+  // 머리는 뒤판과 겹칠 수 있지만 발은 바닥에 남고 유리 끝은 위쪽 색표를 피한다.
   const headerHeight = Math.max(targets.offsetHeight, collectionHud.offsetHeight);
   const headroom = Math.max(0, headerHeight + 6 - spriteH * .08);
   floor = walkingArea(field, spriteW, spriteH, spriteW / 2, width - spriteW / 2,
-    spriteH / 2 + headroom, height - spriteH / 2);
+    Math.max(backHeight - spriteH * .2, spriteH / 2 + headroom), height - spriteH / 2);
   // 790×402에서 보이는 275×111px은 유지하고, 전구를 집으면 약 31px만 올린다.
   const visibleHeight = binRect.height * .6;
   lift.lowered = height - visibleHeight;
@@ -566,25 +629,31 @@ function resize() {
   positionBin();
   floor.blocks.push({ left: switchRect.left - spriteW * .4, right: Infinity,
     top: -Infinity, bottom: switchRect.height + spriteH * .42 });
+  // 작은 화면에서 시간 표시 아래로 내려간 소리·홈 버튼 뒤로 전구가 가지 않게 한다.
+  if (soundControls.offsetTop >= collectionHud.offsetHeight) {
+    const controls = homeButton.getBoundingClientRect();
+    floor.blocks.push({ left: -Infinity, right: controls.right + spriteW * .4,
+      top: -Infinity, bottom: controls.bottom + spriteH * .42 });
+  }
   // 손잡이의 아래 가로대에 발을 맞추고, 큰 화면에서도 머리가 잘리지 않게 한다.
   const handleX = switchRect.left + switchRect.width / 2;
   const handleY = switchRect.height * 202 / 211;
-  const foot = spriteH * groundLine / frameH;
-  const extra = Math.max(0, foot + spriteH * .1 - handleY);
+  const foot = largeH * groundLine / frameH;
+  const extra = Math.max(0, foot + largeH * .1 - handleY);
   switchPath = {
-    handleX, seatY: handleY + extra - foot + spriteH / 2,
+    handleX, seatY: handleY + extra - foot + largeH / 2,
     extra, tug: Math.min(32, switchRect.width * .5),
-    peekX: width - Math.min(spriteW * .4, (width - handleX) * .43),
-    peekY: handleY + extra + spriteH * .4,
+    peekX: width - Math.min(largeW * .4, (width - handleX) * .43),
+    peekY: handleY + extra + largeH * .4,
     floorX: Math.max(floor.left, switchRect.left - spriteW * 2.1),
     floorY: Math.max(floor.top, Math.min(lift.raised - spriteH * .55, handleY + extra + spriteH * 1.25))
   };
   // 바닥 끝을 넘지 않으면서 상자가 내려와도 몸통을 다시 집을 수 있는 범위다.
   const unit = binRect.width / 479;
-  const side = 10.5 * unit + spriteW / 2;
-  const innerTop = Math.max(105 * unit - spriteH * .2, spriteH * .435);
-  const innerBottom = Math.min(290 * unit - spriteH / 2, visibleHeight - spriteH * .02);
-  interior = walkingArea(inside, spriteW, spriteH, side, binRect.width - side, innerTop, innerBottom);
+  const side = 10.5 * unit + largeW / 2;
+  const innerTop = Math.max(105 * unit - largeH * .2, largeH * .435);
+  const innerBottom = Math.min(290 * unit - largeH / 2, visibleHeight - largeH * .02);
+  interior = walkingArea(inside, largeW, largeH, side, binRect.width - side, innerTop, innerBottom);
   field.style.setProperty('--ground', (100 * groundLine / frameH) + '%');
   for (const b of packed) {
     b.x *= binRect.width / oldRect.width;
@@ -598,11 +667,7 @@ function resize() {
   }
   resolveContacts();
   resolveContacts(packed, interior);
-  for (const b of walking) b.nearby = nearBin(b);
-  if (hiding) {
-    keepInside(hiding.bulb, floor);
-    hiding.path = hidingPath(hiding.bulb);
-  }
+  for (const b of falling.keys()) keepInside(b, floor);
   draw();
 }
 
@@ -621,51 +686,68 @@ function chooseTargets() {
   targets.setAttribute('aria-label', `목표 색은 ${names.join(', ')}입니다.`);
 }
 
-function collectedBulbs() {
-  return packed.filter(b => targetHues.includes(b.hue));
-}
-
-// 꾸미기는 담은 목표 전구만 세고, 무한은 상자에 다른 색이 없어야 완료된다.
+// 꾸미기는 담은 개수만 세고, 무한에서만 목표 색과 구성을 확인한다.
 function checkRound() {
-  const goal = targetCount * perColor;
   if (scene === 'collect') {
-    const won = collectedBulbs();
-    collectedCount.textContent = won.length + ' / ' + goal;
-    if (won.length === goal) finishCollection(won);
+    collectedCount.textContent = packed.length + '개';
     return;
   }
-  if (switchEvent) return;
-  if (packed.length === goal && packed.every(b => targetHues.includes(b.hue))) {
-    bin.classList.add('complete');
+  if (scene !== 'infinite' || switchEvent || paused || nextRoundIn > 0) return;
+  if (packed.length === targetCount * perColor && packed.every(b => targetHues.includes(b.hue))) {
+    // 입력을 받은 순간의 표시 시간을 그대로 환산하고 다음 판까지 중복 득점을 막는다.
     nextRoundIn = .7;
+    setScore(totalScore + tenthsLeft);
+    scoreGain.textContent = '+' + tenthsLeft + '점';
+    scoreGain.hidden = false;
+    bin.classList.add('complete');
   }
+}
+
+function setScore(points) {
+  totalScore = points;
+  scoreDisplay.textContent = points.toLocaleString('ko-KR') + '점';
 }
 
 function clearRound() {
   if (held) clearHeld();
-  if (hiding) stopHiding();
+  falling.clear();
   if (switchEvent) stopSwitchEvent();
   paused = false;
   field.classList.remove('paused');
   nextRoundIn = 0;
+  scoreGain.hidden = true;
   bin.classList.remove('complete');
   lift.amount = 0;
-  lift.moving = false;
   for (const b of packed) b.el.removeAttribute('data-collected');
+  inside.replaceChildren();
   packed.length = 0;
   bulbs.length = 0;
   walking = [];
   targetHues = [];
 }
 
-function reset() {
+function spawnBulb(sprite, x, y, tempo, phase) {
+  const b = {
+    ...sprite, x, y,
+    vx: Math.random() < .5 ? -1 : 1, vy: 0,
+    speed: 1.6 + 1.1 * tempo, turnIn: 0,
+    avoiding: null, run: 0, peak: 0, hold: 0, steerIn: 0,
+    playhead: phase * frameCount,
+    playbackRate: .8 + .4 * tempo
+  };
+  wander(b);
+  bulbs.push(b);
+  return b;
+}
+
+function reset({ nextRound = false } = {}) {
   if (!bulbPool.length || playScreen.hidden) return;
   clearRound();
   positionBin();
-  chooseTargets();
-  if (scene === 'collect') {
-    collectionEnds = performance.now() + collectionDuration;
-    updateCollectionClock();
+  if (scene === 'infinite') {
+    if (!nextRound) setScore(0);
+    chooseTargets();
+  } else {
     checkRound();
   }
   const remaining = bulbPool.slice();
@@ -675,167 +757,24 @@ function reset() {
     (start + (i + random(.4, .6)) / total) % 1);
   const tempos = Array.from({ length: total }, (_, i) => (i + random(.1, .9)) / total);
   // 시작할 때는 모든 전구가 보이게 하고, 이후에는 화면 하단까지 자유롭게 걷게 한다.
-  const spawnHeight = binRect.top - 12;
-  const rows = Math.max(1, Math.min(total, Math.round(Math.sqrt(total * spawnHeight / width))));
+  const spawnWidth = Math.max(1, floor.right - floor.left);
+  const spawnHeight = Math.max(0, binRect.top - 12 - spriteH / 2 - floor.top);
+  const rows = Math.max(1, Math.min(total, Math.round(Math.sqrt(total * spawnHeight / spawnWidth))));
   for (let i = 0; i < total; i++) {
     const sprite = takeRandom(remaining);
     const tempo = takeRandom(tempos);
     const row = i % rows, col = Math.floor(i / rows);
     const cols = Math.ceil((total - row) / rows);
-    const b = {
-      ...sprite,
-      nearby: false,
-      x: (col + random(.26, .74)) * width / cols,
-      y: (row + random(.32, .68)) * spawnHeight / rows,
-      vx: Math.random() < .5 ? -1 : 1, vy: 0,
-      speed: 1.6 + 1.1 * tempo, turnIn: 0,
-      avoiding: null, run: 0, peak: 0, hold: 0, steerIn: 0,
-      playhead: takeRandom(phases) * frameCount,
-      playbackRate: .8 + .4 * tempo
-    };
-    wander(b);
-    bulbs.push(b);
+    spawnBulb(sprite, floor.left + (col + random(.26, .74)) * spawnWidth / cols,
+      floor.top + (row + random(.32, .68)) * spawnHeight / rows, tempo, takeRandom(phases));
   }
   refreshWalkers();
   resolveContacts();
   draw();
   // 모든 그림자를 전구보다 아래에 깐다. 몸이 겹쳐도 그림자가 다른 전구 위에 뜨지 않는다.
   field.replaceChildren(...bulbs.map(b => b.shadows), bin, ...bulbs.map(b => b.el));
-  for (const b of walking) b.nearby = nearBin(b);
-}
-
-// 발 영역의 아래쪽 선에서 상자의 가장 가까운 변까지 거리를 잰다.
-function nearBin(b) {
-  const dx = Math.max(binRect.left - b.x - floor.footW / 2, 0, b.x - binRect.right - floor.footW / 2);
-  const dy = Math.max(0, binRect.top - footY(b));
-  return dx * dx + dy * dy <= hideRadius * hideRadius;
-}
-
-// 가까운 모서리까지 기존 걸음을 이어 간 다음 뒷벽이나 옆면 뒤로 들어간다.
-function hidingPath(b) {
-  const { left, right, top, bottom } = binRect;
-  let entryX = b.x, entryY = b.y, endX, endY, glintX, glintY;
-  const side = footY(b) > top;
-  if (side) {
-    const fromLeft = b.x < left;
-    entryY = Math.max(top + spriteH / 2, Math.min(bottom - spriteH / 2, b.y));
-    glintX = fromLeft ? left : right;
-    glintY = endY = entryY;
-    endX = glintX + (fromLeft ? 1 : -1) * spriteW / 2;
-  } else {
-    const margin = spriteW * .46;
-    entryX = Math.max(left + margin, Math.min(right - margin, b.x));
-    const stride = Math.min(spriteW * .42, binRect.width / 2 - margin);
-    const direction = entryX < left + margin + stride ? 1 :
-      entryX > right - margin - stride ? -1 : Math.sign(b.vx);
-    glintX = endX = entryX + direction * stride;
-    glintY = top;
-    endY = top + spriteH * (.5 - 16 / frameH);
-  }
-  const approach = Math.hypot(entryX - b.x, entryY - b.y);
-  const dx = endX - entryX, dy = endY - entryY;
-  return { side, entryX, entryY, dx, dy, approach, length: approach + Math.hypot(dx, dy), glintX, glintY };
-}
-
-function startHiding(b) {
-  const path = hidingPath(b);
-  const walkTime = path.length / (size * Math.max(2, Math.min(3, moveSpeed(b))));
-  const frames = walkTime * b.playbackRate / frameDuration;
-  // 현재 걸음에서 이어서 걷다가 발이 땅에 닿는 프레임에서 멈춘다.
-  const enterFrames = Math.round((b.playhead + frames) / frameCount) * frameCount - b.playhead;
-  hiding = { bulb: b, path, phase: 'enter', progress: 0, walkTime,
-    startFrame: b.playhead, enterFrames, exitFrames: frames, fleeing: false };
-  glint.style.setProperty('--hue', b.hue);
-  glint.style.setProperty('--breath', b.el.style.getPropertyValue('--breath'));
-  refreshWalkers();
-  b.avoiding = null;
-  b.run = b.hold = b.peak = b.steerIn = 0;
-}
-
-function stopHiding() {
-  const b = hiding.bulb;
-  hiding = null;
-  bin.classList.remove('has-hidden');
-  b.el.hidden = false;
-  b.el.style.removeProperty('opacity');
-  b.shadows.style.removeProperty('opacity');
-  b.layer = b.frameIndex = -1;
-  b.facing = null;
-  refreshWalkers();
-}
-
-function leaveHiding(fleeing) {
-  const h = hiding;
-  h.phase = 'leave';
-  h.fleeing = fleeing;
-  if (fleeing) {
-    // 들어가던 도중에도 그 지점에서 바로 돌아선다. 달리는 박자는 중단하지 않는다.
-    h.walkTime = Math.min(.32, h.path.length / (size * sprintSpeed * 1.4));
-    h.exitFrames = h.walkTime / minFrameDuration;
-  }
-  h.exitStart = h.bulb.playhead;
-  h.exitProgress = h.progress;
-  bin.classList.remove('has-hidden');
-}
-
-// 한 프레임 안에서 여러 번 호출되는 이동 계산과 탈출 추첨을 분리한다.
-function checkHiddenExit() {
-  if (hiding?.phase === 'hidden' && Math.random() < exitChance) leaveHiding(false);
-}
-
-function updateHiding(dt) {
-  if (hiding && hiding.phase !== 'hidden') {
-    const entering = hiding.phase === 'enter';
-    hiding.progress += (entering ? dt : -dt) / hiding.walkTime;
-    if (entering && hiding.progress >= 1) {
-      hiding.progress = 1;
-      hiding.phase = 'hidden';
-      bin.classList.add('has-hidden');
-    } else if (hiding.progress <= 0 && !entering) {
-      const { bulb: b, path, fleeing } = hiding;
-      stopHiding();
-      setDirection(b, -Math.sign(path.dx), -1);
-      b.turnIn = .7;
-      if (fleeing) {
-        b.run = b.peak = 1;
-        b.hold = .55;
-        b.steerIn = .24;
-      }
-      resolveContacts();
-      b.nearby = nearBin(b);
-    }
-  }
-  // 범위에 들어오는 순간만 추첨한다. 이미 누군가 숨었을 때 지나간 전구도 진입을 기록한다.
-  for (const b of walking) {
-    const nearby = nearBin(b);
-    if (nearby && !b.nearby && !hiding && !lift.moving && !nextRoundIn &&
-        targetHues.includes(b.hue) && Math.random() < hideChance) startHiding(b);
-    b.nearby = nearby;
-  }
-}
-
-function drawHiding() {
-  const { bulb: b, path, phase, progress, startFrame, enterFrames, exitFrames } = hiding;
-  b.el.hidden = phase === 'hidden';
-  if (b.el.hidden) {
-    b.shadows.style.opacity = 0;
-    glint.style.left = path.glintX - binRect.left + 'px';
-    glint.style.top = path.glintY - binRect.top + 'px';
-    glint.style.rotate = path.side ? (path.dx > 0 ? '-90deg' : '90deg') : '0deg';
-    return;
-  }
-  const leaving = phase === 'leave';
-  const distance = path.length * progress;
-  const depth = Math.max(0, (distance - path.approach) / (path.length - path.approach));
-  const toward = path.approach ? Math.min(1, distance / path.approach) : 1;
-  const x = b.x + (path.entryX - b.x) * toward + path.dx * depth;
-  const y = b.y + (path.entryY - b.y) * toward + path.dy * depth;
-  const direction = leaving ? -path.dx : path.dx;
-  b.playhead = (leaving ? hiding.exitStart + exitFrames * (hiding.exitProgress - progress)
-    : startFrame + enterFrames * progress) % frameCount;
-  drawWalkingBulb(b, floor, x, y, direction, hiding.fleeing);
-  b.el.style.opacity = Math.max(0, Math.min(1, (1 - progress) * 6));
-  b.shadows.style.opacity = Math.max(0, 1 - depth * 3);
+  roundEnds = performance.now() + roundDuration;
+  updateRoundClock();
 }
 
 function setDirection(b, dx, dy) {
@@ -869,7 +808,7 @@ function chooseEscape(b, dx, dy) {
     // 선회 도중에 다시 좌우로 뒤집히지 않도록 진행하던 방향에 가중치를 준다.
     let score = alignment + (b.avoiding ? .4 : .15) * momentum;
     if (b.avoiding && x * b.vx < 0) score -= .5;
-    const roomX = x > 0 ? width - spriteW / 2 - b.x : b.x - spriteW / 2;
+    const roomX = x > 0 ? floor.right - b.x : b.x - floor.left;
     const roomY = y > 0 ? floor.bottom - b.y : b.y - floor.top;
     const free = Math.min(roomX / Math.abs(x), y ? roomY / Math.abs(y) : Infinity);
     if (free < wallLook) score -= 3 * (1 - free / wallLook);
@@ -1000,9 +939,11 @@ function separate(a, b, area) {
 // 상자 안에 빈틈이 전혀 없을 때만 가까운 줄에 나눠 놓고 각 줄의 좌우 순서를 유지한다.
 function makeRoomInBin() {
   const { left, right, top, bottom, footW } = interior;
-  const rows = [top, (top + bottom) / 2, bottom].map(y => ({ y, items: [] }));
   const gap = footW + .1;
   const capacity = 1 + Math.floor((right - left) / gap);
+  const rowCount = Math.max(3, Math.ceil(packed.length / capacity));
+  const rows = Array.from({ length: rowCount }, (_, i) =>
+    ({ y: top + (bottom - top) * i / (rowCount - 1), items: [] }));
   for (const b of packed) {
     const row = rows.filter(r => r.items.length < capacity)
       .sort((a, c) => Math.abs(a.y - b.y) - Math.abs(c.y - b.y))[0];
@@ -1138,6 +1079,7 @@ class HangingSwing {
 
 function takeFromBin(b) {
   packed.splice(packed.indexOf(b), 1);
+  b.el.removeAttribute('data-collected');
   bulbs.push(b);
   b.facing = null;
   field.insertBefore(b.shadows, bin);
@@ -1159,6 +1101,7 @@ function updateSwitchEvent(dt) {
       x: b.x / binRect.width, y: b.y / binRect.height
     };
     takeFromBin(b);
+    checkRound();
     refreshWalkers();
     b.shadows.style.visibility = 'hidden';
     b.el.classList.add('travelling');
@@ -1191,7 +1134,6 @@ function updateSwitchEvent(dt) {
     b.turnIn = .55;
     refreshWalkers();
     resolveContacts();
-    b.nearby = nearBin(b);
     checkRound();
   }
 }
@@ -1212,13 +1154,13 @@ function stopSwitchEvent() {
 function drawSwitchEvent() {
   const { bulb: b, time: t, startFrame, x, y } = switchEvent;
   const { out, peek, jump, land, off, blink } = switchTiming;
-  let angle = 0;
+  let angle = 0, scale = largeScale;
   if (t < out) {
     // 현재 걸음에서 그대로 가속해 화면 아래로 달려 나간다.
     const u = t / out;
     const startY = binRect.top + y * binRect.height;
-    b.x = binRect.left + x * binRect.width + Math.sign(b.vx) * spriteW * .18 * Math.sin(Math.PI * u);
-    b.y = startY + (height + spriteH * .75 - startY) * u * (.4 + .6 * u);
+    b.x = binRect.left + x * binRect.width + Math.sign(b.vx) * largeW * .18 * Math.sin(Math.PI * u);
+    b.y = startY + (height + largeH * .75 - startY) * u * (.4 + .6 * u);
     b.playhead = (startFrame + t / minFrameDuration) % frameCount;
   } else if (t < peek) {
     b.el.style.opacity = '0';
@@ -1228,8 +1170,13 @@ function drawSwitchEvent() {
     const u = Math.min(1, (t - hopStart) / hopDuration);
     const fromY = seatY + tug * .22;
     // 정점까지 올라갈 높이와 착지점까지 떨어질 높이로 포물선을 정한다.
-    const peak = Math.max(spriteH * .52, Math.min(fromY, floorY) - spriteH * .32);
-    const arc = (Math.sqrt(Math.max(0, fromY - peak)) + Math.sqrt(Math.max(0, floorY - peak))) ** 2;
+    const peak = Math.max(largeH * .52, Math.min(fromY, floorY) - largeH * .32);
+    const up = Math.sqrt(Math.max(0, fromY - peak));
+    const down = Math.sqrt(Math.max(0, floorY - peak));
+    const arc = (up + down) ** 2;
+    // 정점까지 105%를 유지하고 내려오는 동안에만 줄여 바닥에 닿을 때 100%로 맞춘다.
+    const descent = down ? Math.max(0, (up + down) * u - up) / down : u;
+    scale -= (largeScale - 1) * descent * descent * (3 - 2 * descent);
     b.x = handleX + (floorX - handleX) * u;
     b.y = fromY + (floorY - fromY) * u - arc * u * (1 - u);
     b.playhead = u * (frameCount - 1);
@@ -1244,14 +1191,14 @@ function drawSwitchEvent() {
       // 오른쪽 가장자리에서 -45°로 고개를 내밀고 살짝 튕긴다.
       const v = rise - 1;
       const spring = v * v * (2.9 * v + 1.9);
-      b.x = peekX - spriteW * 1.28 * spring;
-      b.y = peekY - spriteH * .42 * spring;
+      b.x = peekX - largeW * 1.28 * spring;
+      b.y = peekY - largeH * .42 * spring;
       angle = -45;
     } else if (t < land) {
       const u = (t - jump) / (land - jump);
       const arc = 4 * u * (1 - u);
       b.x = peekX + (handleX - peekX) * u;
-      b.y = peekY + (seatY - peekY) * u - spriteH * .42 * arc;
+      b.y = peekY + (seatY - peekY) * u - largeH * .42 * arc;
       angle = -45 * (1 - u) + 12 * arc;
       b.playhead = u * (frameCount - 1);
     } else {
@@ -1265,28 +1212,21 @@ function drawSwitchEvent() {
     }
     lightSwitch.style.translate = '0 ' + pull + 'px';
   }
-  // 두 번씩 두 세트만 깜빡이고, 사이에 3초간 켜 둔다. 투명한 순간에도 몸통 판정은 유지한다.
-  const beat = (t - blink) % (secondFlash + flash + blinkRest);
-  const unlit = t >= blink && t < hopStart && (beat < flash || (beat >= secondFlash && beat < secondFlash + flash));
+  // 딱 두 번만 깜빡인다. 꺼진 순간에도 몸통을 잡을 수 있다.
+  const unlit = (t >= blink && t < blink + flash) || (t >= secondFlash && t < blinkEnd);
   b.el.style.opacity = unlit ? '0' : '1';
   drawSprite(b);
-  b.el.style.transform = `translate(${b.x - spriteW / 2}px, ${b.y - spriteH / 2}px) rotate(${angle}deg)`;
+  b.el.style.transform = `translate(${b.x - spriteW / 2}px, ${b.y - spriteH / 2}px) rotate(${angle}deg) scale(${scale})`;
 }
 
 function pickUp(b, x, y) {
   const fromBin = packed.includes(b);
   const onSwitch = switchEvent?.bulb === b;
   if (onSwitch && !bulbOnSwitch()) return;
-  const wasHidden = hiding?.bulb === b;
   // 회전이 절반을 지나기 전에는 아직 이전 방향의 원화가 보인다.
   const turn = getComputedStyle(b.el.querySelector('.turn')).transform;
   const pose = new DOMMatrix(turn).m11 < 0 ? hanging.left : hanging.right;
   const swing = new HangingSwing(x, y, performance.now());
-  if (wasHidden) {
-    stopHiding();
-    // 숨은 전구를 쏙 빼낼 때만 작은 초기 각속도를 주고 기존 진자에 감쇠를 맡긴다.
-    swing.omega = pose === hanging.left ? -1.4 : 1.4;
-  }
   if (fromBin) takeFromBin(b);
   if (onSwitch) {
     stopSwitchEvent();
@@ -1304,10 +1244,10 @@ function pickUp(b, x, y) {
   b.el.classList.add('held');
   b.el.append(pose.image);
   b.el.style.zIndex = binLayer + 3;
-  b.el.style.transformOrigin = `${pose.gripX / frameW * 100}% ${pose.gripY / frameH * 100}%`;
   b.el.style.setProperty('--light-x', pose.lightX / frameW * 100 + '%');
   b.el.style.setProperty('--light-y', pose.lightY / frameH * 100 + '%');
   drawHeld(x, y, 0);
+  playEffect('Pick');
 }
 
 function moveHeld(x, y) {
@@ -1315,19 +1255,36 @@ function moveHeld(x, y) {
   held.y = y;
 }
 
-function drawHeld(x, y, swingAngle) {
-  const { bulb: b, pose } = held;
-  const scaleY = heldH / frameH;
-  const left = Math.max(0, Math.min(width - heldW, x - heldW * pose.gripX / frameW));
-  const minTop = -hangingTop * scaleY, maxTop = height - hangingBottom * scaleY;
+// 수집과 꾸미기 모두 좌우 원화의 몸통을 회전축으로 쓰고 화면 가장자리에서만 각도를 제한한다.
+function drawHanging(el, pose, x, y, swingAngle, w, h, viewW, viewH) {
+  const scaleY = h / frameH;
+  const left = Math.max(0, Math.min(viewW - w, x - w * pose.gripX / frameW));
+  const minTop = -hangingTop * scaleY, maxTop = viewH - hangingBottom * scaleY;
   const top = Math.max(minTop, Math.min(maxTop, y - pose.gripY * scaleY));
   // 가장자리에 닿으면 남은 공간만큼만 흔들어 유리 끝과 발이 잘리지 않게 한다.
-  const gap = Math.min(left, width - heldW - left, top - minTop, maxTop - top);
-  const limit = Math.max(0, gap) / Math.max(1, heldH);
+  const gap = Math.min(left, viewW - w - left, top - minTop, maxTop - top);
+  const limit = Math.max(0, gap) / Math.max(1, h);
   const angle = Math.max(-limit, Math.min(limit, swingAngle));
-  b.x = left + heldW / 2;
-  b.y = top + heldH / 2;
-  b.el.style.transform = `translate(${left}px, ${top}px) rotate(${angle}rad)`;
+  el.style.transformOrigin = `${pose.gripX / frameW * 100}% ${pose.gripY / frameH * 100}%`;
+  el.style.transform = `translate(${left}px, ${top}px) rotate(${angle}rad)`;
+  return { x: left + w / 2, y: top + h / 2 };
+}
+
+function drawHeld(x, y, swingAngle) {
+  const { bulb, pose } = held;
+  const center = drawHanging(bulb.el, pose, x, y, swingAngle, largeW, largeH, width, height);
+  bulb.x = center.x;
+  bulb.y = center.y;
+}
+
+function createOrnamentSwing(item, x, y) {
+  const pose = hanging[item.dataset.facing];
+  const swing = new HangingSwing(x, y, performance.now());
+  return (targetX, targetY, now) => {
+    const w = item.offsetWidth, h = item.offsetHeight;
+    swing.advance(targetX, targetY, w, now, window.devicePixelRatio);
+    drawHanging(item, pose, swing.gripX, swing.gripY, swing.angle, w, h, innerWidth, innerHeight);
+  };
 }
 
 function clearHeld() {
@@ -1344,6 +1301,80 @@ function clearHeld() {
   refreshWalkers();
 }
 
+// 꾸미기에서는 같은 색의 새 전구가 뒷벽 위에서 떨어진다. 연달아 담아도 각자 착지한다.
+function replenishBulb(hue) {
+  let x, y, best = -1;
+  const occupied = [...walking, ...falling.keys()];
+  const bottom = Math.max(floor.top, Math.min(height * .54, binRect.top - spriteH / 2 - 12));
+  for (let i = 0; i < 12; i++) {
+    const px = random(spriteH * .65, width - spriteH * .65), py = random(floor.top, bottom);
+    if (floor.blocks.some(block => inBlock(px, py, block))) continue;
+    const distance = Math.min(...occupied.map(b => Math.hypot(px - b.x, py - b.y)));
+    if (distance > best) {
+      x = px;
+      y = py;
+      best = distance;
+    }
+  }
+  const b = spawnBulb(makeBulb(hue), x ?? width / 2, y ?? floor.top, Math.random(), 0);
+  const pose = b.vx < 0 ? hanging.left : hanging.right;
+  const image = pose.image.cloneNode();
+  const fallTime = .53 * Math.sqrt((b.y + spriteH) / height);
+  falling.set(b, { pose, image, time: 0, fallTime });
+  field.insertBefore(b.shadows, bin);
+  field.append(b.el);
+  drawWalkingBulb(b, floor, b.x, b.y, b.vx, false);
+  b.el.classList.add('falling');
+  b.el.append(image);
+  b.el.style.transformOrigin = `${pose.gripX / frameW * 100}% ${pose.gripY / frameH * 100}%`;
+  b.el.style.setProperty('--light-x', pose.lightX / frameW * 100 + '%');
+  b.el.style.setProperty('--light-y', pose.lightY / frameH * 100 + '%');
+  refreshWalkers();
+  drawGroup(walking, floor);
+}
+
+function drawFall(b, { pose, time, fallTime }) {
+  const left = pose === hanging.left;
+  const dir = left ? -1 : 1;
+  const t = time - fallTime;
+  const fall = Math.min(1, time / fallTime);
+  const squash = t < 0 || t > rebound.squash ? 0 : Math.sin(Math.PI * t / rebound.squash);
+  const u = Math.max(0, Math.min(1, (t - rebound.squash) / rebound.duration));
+  const bounce = 4 * u * (1 - u);
+  // 엉덩방아를 찧고 튀어 오르는 동안 다리를 내려 착지와 동시에 걷는다.
+  const stand = Math.max(0, (u - .2) / .8);
+  const angle = 37 + 53 * fall + 7 * squash - 9 * bounce - 53 * stand * stand * (3 - 2 * stand);
+  const rad = angle * Math.PI / 180;
+  // 원화의 소켓과 발끝 중 낮은 쪽을 기준으로 회전해 바닥에 파묻히지 않게 한다.
+  const toe = (left ? 20.5 : 24.5) * Math.sin(rad) + (left ? 36.5 : 39) * Math.cos(rad);
+  const contact = Math.max(left ? 26.5 : 27.5, toe);
+  const scaleY = 1 - .09 * squash;
+  const ground = b.y + spriteH * (groundLine / frameH - .5);
+  const rise = (ground + spriteH * .45) * (1 - fall * fall) + spriteH * rebound.height * bounce;
+  const x = b.x - spriteW * pose.gripX / frameW - dir * spriteW * .33 * (1 - fall);
+  const y = ground - rise - spriteH * (pose.gripY + contact * scaleY) / frameH;
+  b.el.style.transform = `translate(${x}px, ${y}px) scale(1, ${scaleY}) rotate(${-dir * angle}deg)`;
+  b.shadows.style.transform = `translate(${b.x - spriteW / 2}px, ${b.y - spriteH / 2}px)`;
+  b.shadows.style.opacity = Math.max(0, 1 - rise / spriteH);
+  b.drawFootY = footY(b) - rise;
+}
+
+function updateFalls(dt) {
+  for (const [b, drop] of falling) {
+    drop.time += dt;
+    if (drop.time < drop.fallTime + rebound.squash + rebound.duration) continue;
+    falling.delete(b);
+    drop.image.remove();
+    b.el.classList.remove('falling');
+    b.el.style.removeProperty('transform-origin');
+    b.el.style.removeProperty('--light-x');
+    b.shadows.style.removeProperty('opacity');
+    b.frameIndex = -1;
+    refreshWalkers();
+    resolveContacts();
+  }
+}
+
 function fillBin(x, y) {
   const { bulb: b, pose } = held;
   bulbs.splice(bulbs.indexOf(b), 1);
@@ -1356,22 +1387,27 @@ function fillBin(x, y) {
   b.playhead = 0;
   wander(b);
   packed.push(b);
-  if (scene === 'collect' && targetHues.includes(b.hue)) b.el.setAttribute('data-collected', '');
+  playEffect(earnSounds[Math.floor(Math.random() * earnSounds.length)]);
+  if (scene === 'collect') {
+    b.el.setAttribute('data-collected', '');
+    // 꺼내 간 전구는 처음 담을 때 이미 보충했다. 바깥에 같은 색이 두 마리면 더 만들지 않는다.
+    if (bulbs.filter(other => other.hue === b.hue).length < perColor) replenishBulb(b.hue);
+  }
   inside.append(b.el);
   resolveContacts(packed, interior);
   drawGroup(packed, interior);
   checkRound();
 }
 
-function putDown(x, y) {
+function putDown(x, y, { silent = false } = {}) {
   const { bulb: b, pose } = held;
   drawHeld(x, y, 0);
   clearHeld();
+  if (!silent) playEffect('Put');
   b.vx = pose === hanging.left ? -1 : 1;
   b.playhead = 0;
   wander(b);
   resolveContacts();
-  b.nearby = nearBin(b);
   draw();
 }
 
@@ -1404,13 +1440,12 @@ function moveGroup(group, area, unit, dt) {
 
 function step(dt) {
   if (dt <= 0) return;
+  if (falling.size) updateFalls(dt);
   moveGroup(walking, floor, size, dt);
-  if (packed.length) moveGroup(packed, interior, interior.w / 1.6, dt);
-  if (scene === 'infinite') updateHiding(dt);
+  if (packed.length) moveGroup(packed, interior, spriteW / 1.6, dt);
 }
 
 function drawWalkingBulb(b, area, x, y, direction, running) {
-  // 숨는 경로에서는 b.y가 출발점이므로 실제로 그리는 위치에서 발밑을 구한다.
   b.drawFootY = y + area.h / 2;
   drawSprite(b);
   const facing = direction < 0 ? 'left' : 'right';
@@ -1419,7 +1454,7 @@ function drawWalkingBulb(b, area, x, y, direction, running) {
     b.running = running;
     const pose = facing + (running ? ' running' : '');
     b.el.className = 'bulb ' + pose;
-    b.shadows.className = 'shadows ' + pose;
+    if (b.shadows) b.shadows.className = 'shadows ' + pose;
   }
   const position = `translate(${x - area.w / 2}px, ${y - area.h / 2}px)`;
   b.el.style.transform = position;
@@ -1428,11 +1463,13 @@ function drawWalkingBulb(b, area, x, y, direction, running) {
 
 function drawGroup(group, area) {
   for (const b of group) drawWalkingBulb(b, area, b.x, b.y, b.vx, b.run > 0);
-  // 숨으러 가거나 나오는 전구는 충돌 대상에서만 빼고, 보이는 동안에는 함께 정렬한다.
+  // 보충 전구도 낙하 중인 발의 높이에 맞춰 바닥 전구와 함께 정렬한다.
   const backToFront = group.slice();
-  if (area === floor && hiding) {
-    drawHiding();
-    if (!hiding.bulb.el.hidden) backToFront.push(hiding.bulb);
+  if (area === floor) {
+    for (const [b, drop] of falling) {
+      drawFall(b, drop);
+      backToFront.push(b);
+    }
   }
   backToFront.sort((a, b) => a.drawFootY - b.drawFootY);
   for (const [layer, b] of backToFront.entries()) {
@@ -1454,22 +1491,23 @@ function draw() {
 }
 
 function frame(now) {
-  if (playScreen.hidden || updateCollectionClock()) return;
+  if (playScreen.hidden) return;
+  // 수집 시간이 끝나도 상자가 화면을 벗어날 때까지 발걸음을 이어 간다.
+  if (updateRoundClock() && scene !== 'clearing') return;
   const elapsed = Math.max(0, (now - lastTime) / 1000);
   const dt = Math.min(.05, elapsed);
   lastTime = now;
   if (!paused) {
-    updateBinMotion(dt);
-    if (scene === 'infinite') {
-      if (!lift.moving) checkHiddenExit();
+    if (scene === 'collect' || scene === 'infinite') {
+      updateBinMotion(dt);
       if (nextRoundIn > 0) {
         nextRoundIn -= dt;
-        if (nextRoundIn <= 0) reset();
+        if (nextRoundIn <= 0) reset({ nextRound: true });
       }
       updateSwitchEvent(bulbOnSwitch() ? elapsed : dt);
     }
     // 걷기용 dt와 달리 진자는 실제 프레임 간격을 사용하며 커서가 멈춰도 계속 갱신한다.
-    if (held) held.swing.advance(held.x, held.y, heldW, now, window.devicePixelRatio);
+    if (held) held.swing.advance(held.x, held.y, largeW, now, window.devicePixelRatio);
     const steps = Math.max(1, Math.ceil(dt * 90));
     for (let i = 0; i < steps; i++) step(dt / steps);
     draw();
@@ -1518,14 +1556,14 @@ field.addEventListener('pointerleave', clearMouse);
 window.addEventListener('blur', clearMouse);
 
 field.addEventListener('pointerdown', e => {
-  if (paused || nextRoundIn > 0 || !e.isPrimary || e.button !== 0 || updateCollectionClock()) return;
+  if (paused || nextRoundIn > 0 || !e.isPrimary || e.button !== 0 || updateRoundClock()) return;
   const inBin = bin.contains(e.target);
   if (held) {
     if (inBin) fillBin(e.clientX, e.clientY);
     else putDown(e.clientX, e.clientY);
     return;
   }
-  const b = e.target === glint ? hiding?.bulb : (inBin ? packed : bulbs).find(item => item.el === e.target);
+  const b = (inBin ? packed : bulbs).find(item => item.el === e.target);
   if (b?.el.hasAttribute('data-collected')) return;
   if (b) {
     if (e.buttons) field.setPointerCapture(e.pointerId);
@@ -1535,8 +1573,8 @@ field.addEventListener('pointerdown', e => {
 
 // 한 번 눌러 꺼내면 매달린 채로 두고, 실제로 상자까지 끌어왔을 때에만 바로 넣는다.
 field.addEventListener('pointerup', e => {
-  if (!held || paused || !e.isPrimary || e.button !== 0 || !field.hasPointerCapture(e.pointerId)) return;
-  if (updateCollectionClock()) return;
+  if (!held || paused || nextRoundIn > 0 || !e.isPrimary || e.button !== 0 || !field.hasPointerCapture(e.pointerId)) return;
+  if (updateRoundClock()) return;
   if (Math.hypot(e.clientX - held.startX, e.clientY - held.startY) < 6) return;
   if (bin.contains(document.elementFromPoint(e.clientX, e.clientY))) fillBin(e.clientX, e.clientY);
 });
@@ -1552,7 +1590,7 @@ function pickUpAtSwitch(x, y) {
   return true;
 }
 lightSwitch.addEventListener('pointerdown', e => {
-  if (!e.isPrimary || e.button !== 0) return;
+  if (!e.isPrimary || e.button !== 0 || updateRoundClock()) return;
   if (pickUpAtSwitch(e.clientX, e.clientY)) {
     e.preventDefault();
     if (e.buttons) field.setPointerCapture(e.pointerId);
@@ -1577,11 +1615,14 @@ function updateSwitchLabel() {
   lightSwitch.title = canPick ? '전구 집기' : dark ? '불 켜기' : '불 끄기';
   lightSwitch.setAttribute('aria-label', canPick ? '스위치 위 전구 집기' : '전등');
 }
-function setDark(value) {
+function setDark(value, { silent = false } = {}) {
+  const changed = dark !== value;
   dark = value;
   document.body.classList.toggle('dark', dark);
   lightSwitch.setAttribute('aria-pressed', String(!dark));
   updateSwitchLabel();
+  if (silent) stopLightSounds();
+  else if (changed) playLightSounds();
 }
 function toggleLight() {
   setDark(!dark);
@@ -1596,24 +1637,206 @@ function toggleLight() {
 }
 // 전구를 집고 난 뒤 같은 위치에서 발생하는 터치의 합성 클릭은 스위치 입력으로 세지 않는다.
 lightSwitch.addEventListener('pointerup', e => {
-  if (pullStart === null || !e.isPrimary || e.button !== 0 || updateCollectionClock()) return;
+  if (pullStart === null || !e.isPrimary || e.button !== 0 || updateRoundClock()) return;
   lightSwitch.blur();
   toggleLight();
 });
 lightSwitch.addEventListener('click', e => {
-  if (e.detail === 0 && !pickUpAtSwitch()) toggleLight(); // 키보드와 보조 기술
+  if (e.detail === 0 && !updateRoundClock() && !pickUpAtSwitch()) toggleLight(); // 키보드와 보조 기술
 });
 
+// index.html을 직접 열어도 짧은 효과음이 바로 나도록 미리 읽는다.
+const earnSounds = ['Earn1', 'Earn2', 'Earn3', 'Earn4'];
+const effects = new Map();
+const switchSound = new Audio();
+const noiseSound = new Audio();
+let noiseFrame = null;
+
+function preloadEffects() {
+  for (const name of ['Pick', 'Put', 'Select', ...earnSounds]) {
+    effects.set(name, [new Audio('Sounds/' + name + '.mp3')]);
+  }
+  switchSound.src = 'Sounds/Switch.mp3';
+  noiseSound.src = 'Sounds/Noise.mp3';
+}
+
+function playEffect(name) {
+  const volume = effectSlider.valueAsNumber / 100;
+  if (!volume) return;
+  // 같은 소리가 연달아 나면 겹쳐 틀되, 파일마다 최대 세 개만 돌려 쓴다.
+  const voices = effects.get(name);
+  let sound = voices.find(voice => voice.paused);
+  if (!sound) {
+    sound = voices.length < 3 ? new Audio(voices[0].src) : voices.shift();
+    voices.push(sound);
+  }
+  sound.volume = volume;
+  replaySound(sound);
+}
+
+function replaySound(sound) {
+  sound.currentTime = 0;
+  sound.play().catch(error => {
+    if (error.name !== 'AbortError') console.warn('효과음을 재생할 수 없습니다.', sound.src, error);
+  });
+}
+
+// 전등을 다시 조작하거나 화면을 떠나면 이전 노이즈와 대기 중인 재생을 모두 끊는다.
+function stopLightSounds() {
+  switchSound.onended = null;
+  switchSound.pause();
+  noiseSound.pause();
+  noiseSound.volume = 0;
+  cancelAnimationFrame(noiseFrame);
+}
+
+function updateNoiseVolume() {
+  // 파일의 실제 재생 위치를 따라 중간에서 효과음 설정값까지 커진 뒤 다시 0이 된다.
+  const t = noiseSound.currentTime / noiseSound.duration || 0;
+  noiseSound.volume = noiseSound.paused ? 0 : switchSound.volume * Math.sin(Math.PI * t) ** 2;
+}
+function animateNoise() {
+  updateNoiseVolume();
+  if (!noiseSound.paused) noiseFrame = requestAnimationFrame(animateNoise);
+}
+noiseSound.addEventListener('timeupdate', updateNoiseVolume);
+
+function playLightSounds() {
+  stopLightSounds();
+  if (!switchSound.volume) return;
+  switchSound.onended = () => {
+    if (!switchSound.ended) return;
+    replaySound(noiseSound);
+    animateNoise();
+  };
+  replaySound(switchSound);
+}
+
+// 전구 모양 버튼과 전등 스위치는 실제로 집거나 불을 전환한 시점에만 소리를 낸다.
+document.addEventListener('click', e => {
+  if (e.target.closest('button:enabled:not(.ornament, #lightSwitch)')) playEffect('Select');
+});
+
+let rememberedVolume = [Number(volumeSlider.defaultValue), Number(effectSlider.defaultValue)];
+
+function isMuted() {
+  return music.muted && !effectSlider.valueAsNumber;
+}
+
+function updateSoundButton() {
+  const waiting = music.paused && !music.muted;
+  muteButton.classList.toggle('waiting', waiting);
+  muteButton.setAttribute('aria-label', waiting ? '음악 재생' : '음소거');
+  muteButton.setAttribute('aria-pressed', String(isMuted()));
+  muteButton.title = waiting ? '음악 재생' : isMuted() ? '음소거 해제' : '음소거';
+}
+
+function setVolume(level, effectLevel) {
+  music.volume = level / 100;
+  music.muted = level === 0;
+  switchSound.volume = effectLevel / 100;
+  if (!effectLevel) stopLightSounds();
+  else updateNoiseVolume();
+  for (const voices of effects.values()) {
+    for (const sound of voices) {
+      sound.volume = effectLevel / 100;
+      if (!effectLevel) sound.pause();
+    }
+  }
+  for (const [slider, output, value] of [[volumeSlider, volumeValue, level], [effectSlider, effectValue, effectLevel]]) {
+    slider.valueAsNumber = value;
+    slider.setAttribute('aria-valuetext', value + '%');
+    output.value = value + '%';
+  }
+  updateSoundButton();
+}
+
+setVolume(...rememberedVolume);
+music.addEventListener('play', updateSoundButton);
+music.addEventListener('pause', updateSoundButton);
+
+function showVolumePanel(open) {
+  volumePanel.hidden = !open;
+  volumeButton.setAttribute('aria-expanded', String(open));
+  if (open) volumeSlider.focus({ preventScroll: true });
+}
+
+muteButton.addEventListener('click', () => {
+  // 자동 재생이 막힌 첫 클릭은 음악을 시작하는 데 쓴다.
+  if (music.paused && !music.muted) return playMusic();
+  setVolume(...(isMuted() ? rememberedVolume : [0, 0]));
+  if (!music.muted) playMusic();
+});
+volumeButton.addEventListener('click', () => showVolumePanel(volumePanel.hidden));
+volumePanel.addEventListener('input', () => {
+  setVolume(volumeSlider.valueAsNumber, effectSlider.valueAsNumber);
+  if (!music.muted) playMusic();
+});
+volumePanel.addEventListener('change', e => {
+  // 한쪽만 꺼 둔 경우에도 전체 음소거를 풀면 직전 조합으로 돌아간다.
+  if (!isMuted()) rememberedVolume = [volumeSlider.valueAsNumber, effectSlider.valueAsNumber];
+  if (e.target === effectSlider) playEffect('Select');
+});
+
+function closeVolumeOutside(e) {
+  if (!volumePanel.hidden && !soundControls.contains(e.target)) showVolumePanel(false);
+}
+document.addEventListener('pointerdown', closeVolumeOutside);
+document.addEventListener('focusin', closeVolumeOutside);
+
+function resumeMusic(e) {
+  // 스피커와 모드 버튼은 각자의 클릭 처리에서 알맞은 곡을 재생한다.
+  if (muteButton.contains(e.target) || e.target === decorateButton || e.target === infiniteButton) return;
+  if (!music.muted) playMusic();
+}
+
+function playMusic() {
+  if (!music.paused || music.error) return;
+  music.play().catch(error => {
+    if (error.name === 'NotAllowedError') {
+      updateSoundButton();
+      for (const event of ['pointerdown', 'pointerup', 'click', 'keydown']) {
+        window.addEventListener(event, resumeMusic, { once: true });
+      }
+    } else if (error.name !== 'AbortError') {
+      console.warn('배경음악을 재생할 수 없습니다.', error);
+    }
+  });
+}
+
 function showScene(next) {
+  menuRunners.stop();
+  document.body.inert = false;
   scene = next;
+  sceneVisit++;
+  showVolumePanel(false);
+  soundControls.hidden = scene === 'menu';
+  // 같은 곡은 다시 불러오지 않아 수집부터 꾸미기와 완성까지 재생 위치가 이어진다.
+  const track = scene === 'menu' ? 'Sounds/Music/Main.mp3' : 'Sounds/Music/Play.mp3';
+  if (music.getAttribute('src') !== track) {
+    music.src = track;
+    playMusic();
+  }
   document.body.dataset.scene = scene;
-  playScreen.hidden = scene !== 'collect' && scene !== 'infinite';
-  winterScene.hidden = !playScreen.hidden;
+  const clearing = scene === 'clearing';
+  // 큰 상자가 내려가는 동안 뒤에 밤하늘을 미리 펼쳐 둔다.
+  playScreen.hidden = !clearing && scene !== 'collect' && scene !== 'infinite';
+  playScreen.inert = clearing;
+  winterScene.hidden = !playScreen.hidden && !clearing;
+  winterScene.classList.toggle('opening', scene === 'menu' || scene === 'decorate');
   mainMenu.hidden = scene !== 'menu';
-  decorControls.hidden = scene !== 'decorate';
-  homeButton.hidden = scene === 'menu';
-  targets.hidden = playScreen.hidden;
-  collectionHud.hidden = scene !== 'collect';
+  decorControls.hidden = scene !== 'decorate' && scene !== 'finishing';
+  homeButton.hidden = scene === 'menu' || scene === 'finished' || scene === 'result';
+  homeButton.inert = decorControls.inert = soundControls.inert = scene === 'finishing';
+  celebration.hidden = scene !== 'finished';
+  infiniteResult.hidden = scene !== 'result';
+  targets.hidden = scene !== 'infinite';
+  collectionHud.hidden = playScreen.hidden;
+  collectedCount.hidden = scene === 'infinite';
+  scoreDisplay.hidden = scene !== 'infinite';
+  if (scene === 'finished' || scene === 'result') snowfall.start();
+  else snowfall.stop();
+  return sceneVisit;
 }
 
 function leaveGame() {
@@ -1621,21 +1844,19 @@ function leaveGame() {
   frameId = null;
   clearMouse();
   clearRound();
-  inside.replaceChildren();
   field.replaceChildren(bin);
   pullStart = null;
   pullDistance = 0;
   cord.style.removeProperty('translate');
   cord.getAnimations().forEach(a => a.cancel());
-  setDark(false);
+  setDark(false, { silent: true });
 }
 
 function goHome() {
   const previous = scene;
   if (!playScreen.hidden) leaveGame();
   treeEditor.clear();
-  showScene('menu');
-  (previous === 'infinite' ? infiniteButton : decorateButton).focus();
+  openMenu(previous === 'infinite' || previous === 'result' ? infiniteButton : decorateButton);
 }
 
 function startGame(mode) {
@@ -1643,7 +1864,7 @@ function startGame(mode) {
   treeEditor.clear();
   showScene(mode);
   field.setAttribute('aria-label', mode === 'infinite' ? infiniteHelp :
-    '30초 안에 위 세 색의 전구를 상자에 담아 주세요. 두 개씩 모두 모으면 바로 트리를 꾸밀 수 있어요. 스페이스로 일시정지, R로 다시 시작');
+    '30초 동안 원하는 색의 전구를 개수 제한 없이 상자에 담아 주세요. 불을 끄러 나온 전구는 다시 담아 주세요. 시간이 끝나면 상자에 남은 전구로 꾸밀 수 있어요. 스페이스로 일시정지, R로 다시 시작');
   playScreen.focus();
   resize();
   reset();
@@ -1652,10 +1873,11 @@ function startGame(mode) {
 }
 
 // 같은 색도 상자에 들어간 개수만큼 개별 장식으로 옮긴다.
-function makeOrnament(b, index) {
+function makeOrnament(b, index, facing) {
   const item = document.createElement('button');
   item.type = 'button';
   item.className = 'ornament';
+  item.dataset.facing = facing;
   item.setAttribute('aria-label', colorNames[hues.indexOf(b.hue)] + ' 전구 ' + (index + 1));
   for (const key of ['--hue', '--glass', '--breath']) {
     item.style.setProperty(key, b.el.style.getPropertyValue(key));
@@ -1663,45 +1885,130 @@ function makeOrnament(b, index) {
   const canvas = document.createElement('canvas');
   canvas.width = frameW;
   canvas.height = frameH;
-  canvas.getContext('2d').drawImage(sheet, 0, 0, frameW, frameH, 0, 0, frameW, frameH);
-  item.append(canvas);
+  const rowY = facing === 'left' ? frameH : 0;
+  canvas.getContext('2d').drawImage(sheet, 0, rowY, frameW, frameH, 0, 0, frameW, frameH);
+  // 집을 때도 보관함에서 정해진 좌우 방향과 색을 유지한다.
+  const pose = hanging[facing];
+  item.style.setProperty('--held-light-x', 100 * pose.lightX / frameW + '%');
+  item.style.setProperty('--held-light-y', 100 * pose.lightY / frameH + '%');
+  item.append(canvas, pose.image.cloneNode());
   return item;
 }
 
-function finishCollection(won) {
-  const items = won.map(makeOrnament);
-  leaveGame();
-  showScene('decorate');
-  treeEditor.open(items);
+// 별빛·호흡처럼 계속 반복되는 효과는 화면 전환의 대기 대상에서 뺀다.
+function waitForMotion(element) {
+  return Promise.allSettled(element.getAnimations()
+    .filter(animation => animation.effect.getTiming().iterations !== Infinity)
+    .map(animation => animation.finished));
 }
 
-// 프레임과 입력 양쪽에서 실제 경과 시간을 확인해 마감 후의 마지막 드롭을 막는다.
-function updateCollectionClock() {
-  if (scene !== 'collect' || paused) return false;
-  const seconds = Math.max(0, Math.ceil((collectionEnds - performance.now()) / 1000));
-  const display = '00:' + String(seconds).padStart(2, '0');
+async function finishCollection() {
+  if (scene !== 'collect') return;
+  // 좌우를 고르게 섞고 홀수면 더 많은 쪽도 무작위로 정한다.
+  const leftCount = Math.floor(packed.length / 2 + Math.random());
+  const directions = packed.map((_, i) => i < leftCount ? 'left' : 'right');
+  const items = packed.map((b, i) => makeOrnament(b, i, takeRandom(directions)));
+  if (items.length) {
+    clearMouse();
+    if (held) putDown(held.x, held.y, { silent: true });
+    // 퇴장 중에는 스위치에 걸린 전구가 공중에 멈추거나 다시 소등하지 않도록 정리한다.
+    if (switchEvent) {
+      const b = switchEvent.bulb;
+      stopSwitchEvent();
+      bulbs.splice(bulbs.indexOf(b), 1);
+      b.shadows.remove();
+      b.el.remove();
+    }
+    setDark(false, { silent: true });
+    const visit = showScene('clearing');
+    await waitForMotion(field);
+    if (visit !== sceneVisit) return;
+  }
+  leaveGame();
+  const visit = showScene('decorate');
+  treeEditor.open(items);
+  await waitForMotion(treeStand);
+  if (visit !== sceneVisit) return;
+  winterScene.classList.remove('opening');
+  if (!items.length) snowfall.start();
+  await waitForMotion(decorControls);
+  if (visit === sceneVisit && document.activeElement === document.body) {
+    const action = items.length ? finishButton : document.getElementById('emptyRetry');
+    action.focus({ preventScroll: true });
+  }
+}
+
+async function finishTree() {
+  if (scene !== 'decorate' || finishButton.hidden) return;
+  treeEditor.finish();
+  const visit = showScene('finishing');
+  // 위아래 조작부가 모두 나간 다음 트리를 확대한다. 모션 줄이기에서는 즉시 전환된다.
+  const leaving = [homeButton, ...decorControls.children].flatMap(el => el.getAnimations());
+  await Promise.allSettled(leaving.map(animation => animation.finished));
+  if (visit !== sceneVisit) return;
+  const finished = showScene('finished');
+  // 페이드인 전에 숨겨진 인사말에는 초점을 줄 수 없다. 이미 선택한 버튼은 그대로 둔다.
+  await waitForMotion(christmasTitle);
+  if (finished === sceneVisit && document.activeElement === document.body) {
+    christmasTitle.focus({ preventScroll: true });
+  }
+}
+
+async function finishInfinite() {
+  // 0초의 장면을 그대로 어둡게 한 뒤 화면이 완전히 가려졌을 때 정리한다.
+  const visit = sceneVisit;
+  finalScore.textContent = scoreDisplay.textContent;
+  showVolumePanel(false);
+  document.body.inert = true;
+  await waitForMotion(document.getElementById('gameScreens'));
+  if (visit !== sceneVisit) return;
+  leaveGame();
+  showScene('result');
+  infiniteRetry.focus({ preventScroll: true });
+}
+
+// 프레임과 입력에서 같은 시계를 사용한다. 성공한 판의 남은 시간은 0.7초간 고정한다.
+function updateRoundClock() {
+  if (document.body.inert) return true;
+  if ((scene !== 'collect' && scene !== 'infinite') || paused || nextRoundIn > 0) return false;
+  tenthsLeft = Math.max(0, Math.ceil((roundEnds - performance.now()) / 100));
+  const display = scene === 'infinite' ? (tenthsLeft / 10).toFixed(1) + '초' :
+    '00:' + String(Math.ceil(tenthsLeft / 10)).padStart(2, '0');
   if (timeLeft.textContent !== display) {
     timeLeft.textContent = display;
-    timeLeft.classList.toggle('ending', seconds <= 5);
+    timeLeft.classList.toggle('ending', tenthsLeft <= 50);
   }
-  if (seconds) return false;
-  finishCollection(collectedBulbs());
+  if (tenthsLeft) return false;
+  if (scene === 'collect') finishCollection();
+  else finishInfinite();
   return true;
 }
 
 decorateButton.addEventListener('click', () => startGame('collect'));
 infiniteButton.addEventListener('click', () => startGame('infinite'));
+infiniteRetry.addEventListener('click', () => startGame('infinite'));
+document.getElementById('infiniteHome').addEventListener('click', goHome);
 homeButton.addEventListener('click', goHome);
+finishButton.addEventListener('click', finishTree);
+document.getElementById('collectAgainButton').addEventListener('click', () => startGame('collect'));
+document.getElementById('returnButton').addEventListener('click', goHome);
 document.getElementById('retryButton').addEventListener('click', () => startGame('collect'));
 document.getElementById('emptyRetry').addEventListener('click', () => startGame('collect'));
 
 window.addEventListener('keydown', e => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (scene === 'mobile' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Escape' && !volumePanel.hidden) {
+    showVolumePanel(false);
+    volumeButton.focus({ preventScroll: true });
+    return;
+  }
+  if (volumePanel.contains(e.target)) return;
   if (e.code === 'Escape' && scene !== 'menu') {
     if (!treeEditor.cancel()) goHome();
     return;
   }
-  if (playScreen.hidden || updateCollectionClock()) return;
+  if (scene === 'result' && e.code === 'KeyR') return startGame('infinite');
+  if (playScreen.hidden || scene === 'clearing' || updateRoundClock()) return;
   if (e.target instanceof HTMLButtonElement && e.code === 'Space') return;
   if (e.code === 'Space') {
     e.preventDefault();
@@ -1709,7 +2016,7 @@ window.addEventListener('keydown', e => {
     if (paused) pausedAt = performance.now();
     else {
       lastTime = performance.now();
-      if (scene === 'collect') collectionEnds += lastTime - pausedAt;
+      roundEnds += lastTime - pausedAt;
     }
     field.classList.toggle('paused', paused);
     updateSwitchLabel();
@@ -1720,7 +2027,36 @@ window.addEventListener('keydown', e => {
 window.addEventListener('resize', resize);
 window.screen.addEventListener?.('change', resize);
 
+// 띄어쓰기는 그대로 두고 글자만 순서대로 움직인다. 화면 낭독기에는 제목 전체를 전달한다.
+function prepareTitleWave(heading) {
+  const title = heading.textContent;
+  heading.setAttribute('aria-label', title);
+  let order = 0;
+  heading.replaceChildren(...Array.from(title, char => {
+    if (char === ' ') return char;
+    const letter = document.createElement('span');
+    letter.textContent = char;
+    letter.style.setProperty('--order', order++);
+    return letter;
+  }));
+}
+
 async function start() {
+  // 작은 데스크톱 창도 플레이할 수 있게 화면 폭 대신 모바일 기기와 터치 전용 환경을 확인한다.
+  if (navigator.userAgentData?.mobile || /Mobi|Android|iPad/i.test(navigator.userAgent) ||
+      matchMedia('(pointer: coarse) and (any-hover: none)').matches) {
+    scene = document.body.dataset.scene = 'mobile';
+    mainMenu.hidden = treeStand.hidden = true;
+    const notice = document.getElementById('mobileNotice');
+    addBulbFilter(0);
+    notice.querySelector('img').src = 'Images/Animation/' + hanging.right.file;
+    notice.hidden = false;
+    winterScene.classList.remove('loading');
+    return;
+  }
+  preloadEffects();
+  prepareTitleWave(gameTitle);
+  prepareTitleWave(christmasTitle);
   hues.forEach(addBulbFilter);
   sheet.src = 'Images/Animation/bulb-frames.png';
   const poses = Object.values(hanging);
@@ -1729,21 +2065,294 @@ async function start() {
     pose.image.draggable = false;
     pose.image.src = 'Images/Animation/' + pose.file;
   }
-  await Promise.all([sheet.decode(), ...poses.map(pose => pose.image.decode())]);
+  const treeImage = treeStand.querySelector('img');
+  treeImage.src = 'Images/Tree.png';
+  await Promise.all([treeImage.decode(), sheet.decode(), ...poses.map(pose => pose.image.decode())]);
   frameCount = sheet.naturalWidth / frameW;
   if (frameCount !== footLift.length || sheet.naturalHeight !== frameH * 2) {
     throw new Error('전구 프레임 시트의 크기를 확인해 주세요.');
   }
   buildShadowSheet();
   bulbPool = Array.from({ length: total }, (_, i) => makeBulb(hues[i % hues.length]));
+  winterScene.classList.remove('loading');
+  await openMenu();
+}
+
+// 메인 전용 여섯 마리. A 쪽을 왼쪽으로 놓고 계산한 뒤, 오른쪽 출발이면 좌우를 뒤집는다.
+function createMenuRunners(stage) {
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const buttons = stage.parentElement.querySelector('.modes');
+  const pack = [];
+  const calls = [];
+  const runSpeed = 1.3;
+  const runnerScale = 1.1;
+  const edge = 1.05; // 전구 키 단위. 빛까지 화면을 벗어난 지점이다.
+  const accel = .31;
+  let area, span, baseline, leapHeight, previous, request;
+  let kind, side, gap, pace, speed, slowCount, elapsed, duration, draw;
+  const clamp = t => Math.max(0, Math.min(1, t));
+  const smooth = t => clamp(t) ** 2 * (3 - 2 * clamp(t));
+  const arc = t => 4 * clamp(t) * (1 - clamp(t));
+
+  // 처음에만 가속하고, 멈추는 동작 이외에는 화면 끝까지 같은 속도로 달린다.
+  function travel(t, rate = speed) {
+    if (t <= 0) return 0;
+    return rate * (t < accel ? t * t / (2 * accel) : t - accel / 2);
+  }
+
+  function arrival(distance, rate = speed) {
+    return distance / rate + accel / 2;
+  }
+
+  function pose(i, x, direction, distance = 0, jump = 0, tilt = 0) {
+    const b = pack[i];
+    const px = (side > 0 ? x : span - x) * area.h;
+    b.playhead = distance / b.stride * frameCount / 2 % frameCount;
+    drawWalkingBulb(b, area, px, baseline - jump * area.h, side * direction, true);
+    b.el.style.zIndex = jump > 0 ? 2 : 1;
+    if (tilt) b.el.style.transform += ' rotate(' + side * tilt + 'deg)';
+  }
+
+  // 1번과 3번은 같은 대열로 출발한다. 순서는 맨 뒤를 1번째로 센다.
+  function cross() {
+    const last = pack.length - 1;
+    const row = last * gap;
+    const room = span - row;
+    const hopTime = .56;
+    const hopAt = arrival(edge + row + room * .54) - hopTime / 2;
+    const slowTime = Math.min(.86, room * .5 / speed);
+    const catchTime = Math.min(1.12, Math.max(.52, room * .46 / speed - hopTime / 2));
+    const lag = Math.min(1.45, speed * slowTime * .39);
+    duration = arrival(span + row + 2 * edge);
+    draw = t => {
+      const run = travel(t);
+      const hop = clamp((t - hopAt) / hopTime);
+      const delay = lag * (smooth((t - hopAt) / slowTime + 1) - smooth((t - hopAt - hopTime) / catchTime));
+      for (let i = 0; i <= last; i++) {
+        let distance = run, jump = 0;
+        if (kind === 'leapfrog' && i < slowCount) {
+          // 뒤쪽 n마리가 처지고, n-1번째가 n번째를 넘는다. 순서를 바꾼 채 원래 간격으로 복귀한다.
+          distance -= delay;
+          if (i === slowCount - 2) {
+            distance += gap * smooth(hop);
+            jump = leapHeight * arc(hop);
+          }
+          if (i === slowCount - 1) distance -= gap * smooth(hop);
+        }
+        pose(i, distance - edge - (last - i) * gap, 1, distance, jump);
+      }
+    };
+  }
+
+  // 재촉할 때마다 2~3마리를 다시 뽑되, 직전에 쉬었던 친구가 적어도 한 마리 끼어든다.
+  function callFriends(beat) {
+    if (calls[beat]) return calls[beat];
+    const waiting = pack.slice(1);
+    const first = takeRandom(waiting.filter(b => !calls[beat - 1]?.has(b)));
+    const others = waiting.filter(b => b !== first);
+    const group = [first, takeRandom(others)];
+    if (Math.random() < .5) group.push(takeRandom(others));
+    const jumps = new Map();
+    for (const [i, b] of group.entries()) {
+      jumps.set(b, { delay: i * .075 + random(0, .03), height: random(.32, .5) });
+    }
+    calls[beat] = jumps;
+    return jumps;
+  }
+
+  // 2번. 다섯 마리가 B 쪽 친구를 기다린다. 친구가 빈자리에 도착한 다음 함께 A 쪽으로 돌아간다.
+  function reunion() {
+    const lead = pack.length - 1;
+    const stopX = span * .62;
+    const stopAt = arrival(edge + stopX);
+    const peekAt = stopAt + .41;
+    const approachAt = peekAt + .96;
+    const joinX = stopX + gap;
+    const brake = .16;
+    const togetherAt = approachAt + arrival(span + edge - joinX) + brake / 2;
+    const turnAt = togetherAt + .12;
+    const leaveAt = turnAt + .38;
+    duration = leaveAt + arrival(joinX + edge);
+    draw = t => {
+      const distance = Math.min(edge + stopX, travel(t));
+      const back = travel(t - leaveAt);
+      const since = t - peekAt - .23;
+      const beat = Math.floor(since / .61);
+      const beatTime = since - beat * .61;
+      // 마지막 점프까지 마치고 여섯 마리가 함께 돌아설 수 있도록 한다.
+      const jumps = since >= 0 && t - beatTime + .54 <= togetherAt ? callFriends(beat) : null;
+      for (let i = 1; i <= lead; i++) {
+        const hop = jumps?.get(pack[i]);
+        const jump = hop ? hop.height * arc((beatTime - hop.delay) / .36) :
+          i === lead ? .43 * arc((t - stopAt) / .4) : 0;
+        const turned = t >= turnAt + (lead - i) * .035;
+        pose(i, distance - edge - (lead - i) * gap - back, turned ? -1 : 1,
+          t < stopAt ? distance : back, jump);
+      }
+      const peek = smooth((t - peekAt) / .28) - smooth((t - peekAt - .52) / .25);
+      // 마지막 친구는 한 칸 앞까지 달려와 가볍게 멈춘다. 돌아갈 때에도 같은 간격을 유지한다.
+      const remaining = Math.max(0, togetherAt - t);
+      const x = remaining < brake ? joinX + speed * remaining ** 2 / (2 * brake) :
+        span + edge - travel(t - approachAt) - (edge - .055) * peek;
+      pose(0, x - back, -1, t < togetherAt ? travel(t - approachAt) : back, 0, -14 * peek);
+    };
+  }
+
+  // 4번. 트리 양옆에 세 마리씩 선다. 마지막 친구가 두 번째 점프를 마치고 0.5초 뒤 돌아간다.
+  function meet() {
+    // 트리 바깥 여백이 좁은 창에서는 세 마리가 다 보이도록 무리 안의 간격부터 좁힌다.
+    const sideRoom = (span - treeStand.offsetWidth / area.h) / 2;
+    const spacing = Math.min(gap, Math.max(.48, (sideRoom - .9) / 2));
+    const stop = edge + Math.max(.36 + 2 * spacing, sideRoom - .54);
+    const stopAt = arrival(stop);
+    const leaveAt = stopAt + Math.max(...pack.map(b => b.hops[1].end)) + .5;
+    duration = leaveAt + arrival(stop);
+    draw = t => {
+      const returning = t >= leaveAt;
+      const distance = Math.min(stop, travel(t)) - travel(t - leaveAt);
+      for (const [i, b] of pack.entries()) {
+        const fromA = i < 3;
+        const x = distance - edge - (2 - i % 3) * spacing;
+        let jump = 0;
+        for (const h of b.hops) jump += h.height * arc((t - stopAt - h.start) / (h.end - h.start));
+        pose(i, fromA ? x : span - x, fromA !== returning ? 1 : -1,
+          returning ? stop - distance : t < stopAt ? distance : 0, jump);
+      }
+    };
+  }
+
+  function layout() {
+    speed = Math.max(span / 12, pace) * runSpeed;
+    if (kind === 'reunion') reunion();
+    else if (kind === 'meet') meet();
+    else cross();
+  }
+
+  function nextRun() {
+    // 여섯 마리가 빛까지 전부 사라진 다음에만 새 장면과 A 방향, 달리는 순서를 뽑는다.
+    kind = takeRandom(['cross', 'reunion', 'leapfrog', 'meet']);
+    side = Math.random() < .5 ? 1 : -1;
+    gap = random(.76, .9);
+    pace = random(2.3, 2.85);
+    slowCount = Math.floor(random(2, pack.length));
+    const remaining = pack.splice(0);
+    while (remaining.length) {
+      const b = takeRandom(remaining);
+      pack.push(b);
+      b.stride = random(.75, .93);
+      if (kind === 'meet') {
+        let end = 0;
+        b.hops = Array.from({ length: 2 }, () => {
+          const start = end + random(.07, .34);
+          const height = random(.38, .74);
+          end = start + .53 * Math.sqrt(height);
+          return { start, end, height };
+        });
+      }
+    }
+    calls.length = 0;
+    elapsed = 0;
+    layout();
+    draw(0);
+  }
+
+  function resize() {
+    const width = stage.clientWidth;
+    const room = stage.clientHeight - buttons.offsetTop - buttons.offsetHeight / 2;
+    const h = Math.max(1, runnerScale * Math.min(104, width * .118, stage.clientHeight * .082, room * .47));
+    // 처음보다 6px 내리되, 작은 창에서는 원화의 발끝이 화면 하단에 닿을 때까지만 내린다.
+    const footMargin = Math.max(0, h * .1 - 6);
+    baseline = stage.clientHeight - footMargin - h * (groundLine / frameH - .5);
+    // 뛰어넘는 순간에도 전구가 무한 버튼을 덮지 않도록 한다.
+    leapHeight = Math.min(1.02, (room - footMargin - 1) / h - groundLine / frameH);
+    area = walkingArea(stage, h * frameW / frameH, h, 0, width, 0, stage.clientHeight);
+    span = width / h;
+    if (motion.matches) {
+      for (let i = 0; i < pack.length; i++) {
+        const x = .7 + (i % 3) * .92;
+        pose(i, i < 3 ? x : span - x, i < 3 ? 1 : -1);
+      }
+    } else if (draw) {
+      // 창 크기를 바꿔도 같은 순서와 장면의 진행률을 유지한다.
+      const fraction = elapsed / duration;
+      layout();
+      elapsed = fraction * duration;
+      draw(elapsed);
+    }
+  }
+
+  function tick(now) {
+    elapsed += Math.min(.06, Math.max(0, (now - previous) / 1000));
+    previous = now;
+    if (elapsed >= duration) nextRun();
+    else draw(elapsed);
+    request = requestAnimationFrame(tick);
+  }
+
+  function restart() {
+    cancelAnimationFrame(request);
+    draw = null;
+    side = 1;
+    resize();
+    if (motion.matches) return;
+    nextRun();
+    previous = performance.now();
+    request = requestAnimationFrame(tick);
+  }
+
+  function start() {
+    stage.hidden = false;
+    for (const hue of hues) {
+      const b = makeBulb(hue, false);
+      b.stride = .84;
+      pack.push(b);
+      stage.append(b.el);
+    }
+    window.addEventListener('resize', resize);
+    motion.addEventListener('change', restart);
+    restart();
+  }
+
+  function stop() {
+    if (stage.hidden) return;
+    cancelAnimationFrame(request);
+    window.removeEventListener('resize', resize);
+    motion.removeEventListener('change', restart);
+    stage.hidden = true;
+    stage.replaceChildren();
+    pack.length = 0;
+    calls.length = 0;
+    draw = null;
+  }
+
+  return { start, stop };
+}
+
+async function openMenu(focusButton) {
+  decorateButton.disabled = infiniteButton.disabled = true;
+  const visit = showScene('menu');
+  const titleDone = waitForMotion(gameTitle);
+  const buttonsDone = waitForMotion(mainMenu.querySelector('.modes'));
+  await waitForMotion(treeStand);
+  if (visit !== sceneVisit) return;
+  soundControls.hidden = false;
+  snowfall.start();
+  menuRunners.start();
+  await buttonsDone;
+  if (visit !== sceneVisit) return;
   decorateButton.disabled = infiniteButton.disabled = false;
+  if (!soundControls.contains(document.activeElement)) focusButton?.focus({ preventScroll: true });
+  await titleDone;
+  // 제목이 내려오는 도중 게임을 시작했다가 바로 복귀해도 새 연출을 끝내지 않는다.
+  if (visit === sceneVisit) winterScene.classList.remove('opening');
 }
 
 start().catch(error => {
   console.error(error);
+  winterScene.classList.remove('loading', 'opening');
   const alert = document.getElementById('loadError');
   alert.hidden = false;
-  alert.textContent = 'Images/Animation 폴더의 bulb-frames.png와 대롱대롱_L.gif, 대롱대롱_R.gif를 확인해 주세요.';
+  alert.textContent = 'Images/Tree.png와 Images/Animation 폴더의 bulb-frames.png, 대롱대롱_L.gif, 대롱대롱_R.gif를 확인해 주세요.';
 });
 </script>
 </body>
