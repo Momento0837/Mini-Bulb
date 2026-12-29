@@ -284,7 +284,7 @@
   </section>
 </main>
 <div id="playScreen" tabindex="-1" hidden>
-<div id="field" aria-label="90초 안에 위에 표시된 세 색의 전구만 두 개씩 상자에 모으세요. 남은 0.1초마다 1점을 얻습니다. 넣은 전구는 다시 눌러 꺼낼 수 있습니다. 스페이스로 일시정지, R로 점수를 초기화하고 다시 시작">
+<div id="field" aria-label="70초 안에 위에 표시된 세 색의 전구만 두 개씩 상자에 모으세요. 남은 0.1초마다 1점을 얻습니다. 넣은 전구는 다시 눌러 꺼낼 수 있습니다. 스페이스로 일시정지, R로 점수를 초기화하고 다시 시작">
   <div id="bin" role="group" aria-label="종이 상자">
     <svg viewBox="0 0 479 322" aria-hidden="true">
       <rect width="479" height="322" fill="var(--paper-side)"/>
@@ -386,7 +386,7 @@ const infiniteRetry = document.getElementById('infiniteRetry');
 const finalScore = document.getElementById('finalScore');
 const infiniteHelp = field.getAttribute('aria-label');
 const treeEditor = createTreeEditor(winterScene, createOrnamentSwing, playEffect);
-const roundDuration = { collect: 30000, infinite: 90000 };
+const roundDuration = { collect: 30000, infinite: 70000 };
 const countdownBeat = 1000;
 let scene = 'menu', sceneVisit = 0, frameId = null;
 let roundEnds = 0, pausedAt = 0, tenthsLeft = 0;
@@ -654,6 +654,8 @@ function resize() {
   const headroom = Math.max(0, headerHeight + 6 - spriteH * .08);
   floor = walkingArea(field, spriteW, spriteH, spriteW / 2, width - spriteW / 2,
     Math.max(backHeight - spriteH * .2, spriteH / 2 + headroom), height - spriteH / 2);
+  floor.origin = { left: 0, top: 0 };
+  floor.unit = size;
   // 790×402에서 보이는 275×111px은 유지하고, 전구를 집으면 약 31px만 올린다.
   const visibleHeight = binRect.height * .6;
   lift.lowered = height - visibleHeight;
@@ -686,6 +688,9 @@ function resize() {
   const innerTop = Math.max(105 * unit - largeH * .2, largeH * .435);
   const innerBottom = Math.min(290 * unit - largeH / 2, visibleHeight - largeH * .02);
   interior = walkingArea(inside, largeW, largeH, side, binRect.width - side, innerTop, innerBottom);
+  // positionBin()이 갱신하는 사각형을 공유해 상자가 움직일 때도 커서 위치가 맞는다.
+  interior.origin = binRect;
+  interior.unit = spriteW / 1.6;
   field.style.setProperty('--ground', (100 * groundLine / frameH) + '%');
   for (const b of packed) {
     b.x *= binRect.width / oldRect.width;
@@ -867,11 +872,12 @@ function moveSpeed(b) {
 }
 
 // 커서 반대편을 우선하되, 바로 앞에 벽이나 다른 전구의 발이 있으면 돌아 나간다.
-function chooseEscape(b, dx, dy) {
+function chooseEscape(b, area, dx, dy) {
   const distance = Math.hypot(dx, dy);
   const awayX = distance ? dx / distance : b.vx;
   const awayY = distance ? dy / distance : b.vy;
-  const look = size * 1.25, wallLook = size * 2.3;
+  const neighbors = area === interior ? packed : walking;
+  const look = area.unit * 1.25, wallLook = area.unit * 2.3;
   let best = -Infinity, bestX = b.vx, bestY = b.vy;
 
   function consider(x, y) {
@@ -880,17 +886,17 @@ function chooseEscape(b, dx, dy) {
     // 선회 도중에 다시 좌우로 뒤집히지 않도록 진행하던 방향에 가중치를 준다.
     let score = alignment + (b.avoiding ? .4 : .15) * momentum;
     if (b.avoiding && x * b.vx < 0) score -= .5;
-    const roomX = x > 0 ? floor.right - b.x : b.x - floor.left;
-    const roomY = y > 0 ? floor.bottom - b.y : b.y - floor.top;
+    const roomX = x > 0 ? area.right - b.x : b.x - area.left;
+    const roomY = y > 0 ? area.bottom - b.y : b.y - area.top;
     const free = Math.min(roomX / Math.abs(x), y ? roomY / Math.abs(y) : Infinity);
     if (free < wallLook) score -= 3 * (1 - free / wallLook);
 
-    for (const other of walking) {
+    for (const other of neighbors) {
       if (other === b) continue;
       const ox = other.x - b.x, oy = other.y - b.y;
       const ahead = Math.min(look, ox * x + oy * y);
       if (ahead <= 0) continue;
-      const gap = Math.max(Math.abs(ox - x * ahead) / floor.footW, Math.abs(oy - y * ahead) / floor.footH);
+      const gap = Math.max(Math.abs(ox - x * ahead) / area.footW, Math.abs(oy - y * ahead) / area.footH);
       score -= 2.5 * Math.max(0, 1.1 - gap);
     }
     if (score > best) {
@@ -906,7 +912,7 @@ function chooseEscape(b, dx, dy) {
   b.steerIn = .12;
 }
 
-function senseMouse(b, dx, dy, distance = Math.hypot(dx, dy)) {
+function senseMouse(b, area, dx, dy, distance = Math.hypot(dx, dy)) {
   // 감지 범위를 조금 더 벗어난 뒤에야 다음 접근으로 간주한다.
   if (distance > alertRadius * 1.18) {
     b.avoiding = null;
@@ -918,17 +924,22 @@ function senseMouse(b, dx, dy, distance = Math.hypot(dx, dy)) {
   if (b.avoiding === null && Math.random() >= avoidChance) b.avoiding = false;
   if (b.avoiding === false && distance > panicRadius) return;
 
-  if (!b.avoiding || b.steerIn <= 0) chooseEscape(b, dx, dy);
+  if (!b.avoiding || b.steerIn <= 0) chooseEscape(b, area, dx, dy);
   b.avoiding = true;
   const danger = Math.max(0, Math.min(1, (1 - distance / alertRadius) / .58));
   b.peak = Math.max(b.peak, .62 + .38 * danger);
   b.hold = Math.max(b.hold, .16 + .14 * danger);
 }
 
-function updateEscape(b, dt) {
+function resetEscape(b) {
+  b.avoiding = null;
+  b.run = b.hold = b.peak = b.steerIn = 0;
+}
+
+function updateEscape(b, area, dt) {
   b.steerIn -= dt;
   b.hold = Math.max(0, b.hold - dt);
-  senseMouse(b, b.x - mouse.x, b.y - mouse.y);
+  senseMouse(b, area, b.x + area.origin.left - mouse.x, b.y + area.origin.top - mouse.y);
 
   // 급가속한 뒤에도 잠시 달리다가 서서히 원래 속도로 복귀한다.
   if (b.hold > 0) {
@@ -1173,6 +1184,7 @@ function updateSwitchEvent(dt) {
       x: b.x / binRect.width, y: b.y / binRect.height
     };
     takeFromBin(b);
+    resetEscape(b);
     checkRound();
     refreshWalkers();
     b.shadows.style.visibility = 'hidden';
@@ -1308,8 +1320,7 @@ function pickUp(b, x, y) {
   held = { bulb: b, pose, x, y, swing, startX: x, startY: y };
   if (switchEvent) updateSwitchLabel();
   refreshWalkers();
-  b.avoiding = null;
-  b.run = b.hold = b.peak = b.steerIn = 0;
+  resetEscape(b);
   field.classList.add('carrying');
   // 집은 동안에도 그림자의 호흡이 이어져야 내려놓을 때 빛과 같은 박자로 돌아온다.
   b.shadows.style.visibility = 'hidden';
@@ -1483,10 +1494,10 @@ function putDown(x, y, { silent = false } = {}) {
   draw();
 }
 
-function moveGroup(group, area, unit, dt) {
-  const onFloor = area === floor;
+function moveGroup(group, area, dt) {
+  const { unit } = area;
   for (const b of group) {
-    if (onFloor) updateEscape(b, dt);
+    updateEscape(b, area, dt);
     b.turnIn -= dt;
     if (b.run > 0) b.turnIn = .3;
     else if (b.turnIn <= 0) wander(b);
@@ -1513,8 +1524,8 @@ function moveGroup(group, area, unit, dt) {
 function step(dt) {
   if (dt <= 0) return;
   if (falling.size) updateFalls(dt);
-  moveGroup(walking, floor, size, dt);
-  if (packed.length) moveGroup(packed, interior, spriteW / 1.6, dt);
+  moveGroup(walking, floor, dt);
+  if (packed.length) moveGroup(packed, interior, dt);
 }
 
 function drawWalkingBulb(b, area, x, y, direction, running) {
@@ -1591,27 +1602,32 @@ function frame(now) {
 window.addEventListener('pointermove', e => {
   if (held && e.isPrimary && !paused) moveHeld(e.clientX, e.clientY);
 });
+// 빠르게 훑고 지나간 커서는 두 입력 사이의 선분과 전구의 화면 좌표로 검사한다.
+function senseSweep(group, area, vx, vy, lengthSq) {
+  for (const b of group) {
+    const x = b.x + area.origin.left - mouse.x, y = b.y + area.origin.top - mouse.y;
+    const t = (x * vx + y * vy) / lengthSq;
+    if (t < 0 || t > 1) continue;
+    const dx = x - t * vx, dy = y - t * vy;
+    const distance = Math.hypot(dx, dy);
+    if (distance > alertRadius) continue;
+    if (distance < 1) {
+      // 중심을 가로질렀다면 현재 진행 방향에 가까운 쪽으로 비켜난다.
+      const side = vx * b.vy - vy * b.vx < 0 ? -1 : 1;
+      senseMouse(b, area, -side * vy, side * vx, distance);
+    } else {
+      senseMouse(b, area, dx, dy, distance);
+    }
+  }
+}
+
 field.addEventListener('pointermove', e => {
   if (e.pointerType !== 'mouse') return;
   const vx = e.clientX - mouse.x, vy = e.clientY - mouse.y;
   const lengthSq = vx * vx + vy * vy;
-  // 빠르게 훑고 지나간 커서는 두 입력 사이를 선분으로 검사한다.
   if (!paused && e.timeStamp - mouse.time < 100 && lengthSq > 1) {
-    for (const b of walking) {
-      const x = b.x - mouse.x, y = b.y - mouse.y;
-      const t = (x * vx + y * vy) / lengthSq;
-      if (t < 0 || t > 1) continue;
-      const dx = x - t * vx, dy = y - t * vy;
-      const distance = Math.hypot(dx, dy);
-      if (distance > alertRadius) continue;
-      if (distance < 1) {
-        // 중심을 가로질렀다면 현재 진행 방향에 가까운 쪽으로 비켜난다.
-        const side = vx * b.vy - vy * b.vx < 0 ? -1 : 1;
-        senseMouse(b, -side * vy, side * vx, distance);
-      } else {
-        senseMouse(b, dx, dy, distance);
-      }
-    }
+    senseSweep(walking, floor, vx, vy, lengthSq);
+    senseSweep(packed, interior, vx, vy, lengthSq);
   }
   mouse.x = e.clientX;
   mouse.y = e.clientY;
@@ -1622,6 +1638,7 @@ function clearMouse() {
   mouse.x = mouse.y = Infinity;
   mouse.time = -Infinity;
   for (const b of bulbs) b.avoiding = null;
+  for (const b of packed) b.avoiding = null;
 }
 
 field.addEventListener('pointerleave', clearMouse);
