@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>꼬마전구 대소동</title>
-<link rel="icon" type="image/png" sizes="166x166" href="./Images/Favicon.png?v=2">
+<link rel="icon" type="image/png" sizes="166x166" href="./Images/Favicon.png?v=27465295">
 <style>
   body { margin: 0; overflow: hidden; background: #292929; }
   #field {
@@ -284,7 +284,7 @@
   </section>
 </main>
 <div id="playScreen" tabindex="-1" hidden>
-<div id="field" aria-label="30초 안에 위에 표시된 세 색의 전구만 두 개씩 상자에 모으세요. 남은 0.1초마다 1점을 얻습니다. 넣은 전구는 다시 눌러 꺼낼 수 있습니다. 스페이스로 일시정지, R로 점수를 초기화하고 다시 시작">
+<div id="field" aria-label="90초 안에 위에 표시된 세 색의 전구만 두 개씩 상자에 모으세요. 남은 0.1초마다 1점을 얻습니다. 넣은 전구는 다시 눌러 꺼낼 수 있습니다. 스페이스로 일시정지, R로 점수를 초기화하고 다시 시작">
   <div id="bin" role="group" aria-label="종이 상자">
     <svg viewBox="0 0 479 322" aria-hidden="true">
       <rect width="479" height="322" fill="var(--paper-side)"/>
@@ -386,7 +386,7 @@ const infiniteRetry = document.getElementById('infiniteRetry');
 const finalScore = document.getElementById('finalScore');
 const infiniteHelp = field.getAttribute('aria-label');
 const treeEditor = createTreeEditor(winterScene, createOrnamentSwing, playEffect);
-const roundDuration = 30000;
+const roundDuration = { collect: 30000, infinite: 90000 };
 const countdownBeat = 1000;
 let scene = 'menu', sceneVisit = 0, frameId = null;
 let roundEnds = 0, pausedAt = 0, tenthsLeft = 0;
@@ -440,7 +440,7 @@ const spriteScale = referenceScale * .63; // 기존 70%에서 가로와 세로�
 const largeScale = 1.05; // 손에 들거나 바구니와 스위치에 올라가 있는 동안의 크기
 // 바닥 → 상자 → 스위치 → 스위치에 올라탄 전구 → 집은 전구 순으로 그린다.
 // 꾸미기에서 나온 전구도 바구니 아래에 그린다. 다음 출발까지는 최소한 소등 시간이 걸린다.
-const binLayer = total + Math.ceil(roundDuration / 1000 / switchTiming.off) + 1;
+const binLayer = total + Math.ceil(roundDuration.collect / 1000 / switchTiming.off) + 1;
 bin.style.zIndex = binLayer;
 lightSwitch.style.zIndex = binLayer + 1;
 roundCountdown.style.zIndex = targets.style.zIndex = binLayer + 4;
@@ -718,6 +718,17 @@ function chooseTargets() {
   targets.setAttribute('aria-label', `목표 색은 ${names.join(', ')}입니다.`);
 }
 
+function chipTransform(elapsed) {
+  if (reducedMotion.matches || elapsed >= 500) return '';
+  const t = elapsed / 500;
+  // 트리처럼 65% 지점에서 정면을 지나 앞쪽으로 살짝 기울었다가 감속하며 멈춘다.
+  const upright = .65;
+  const angle = 90 * ((t / upright) ** 4 - 1) * (1 - t) ** 2;
+  const rebound = Math.max(0, (t - upright) / (1 - upright));
+  const scaleY = 1 - .05 * Math.sin(Math.PI * rebound) ** 2;
+  return `perspective(240px) rotateX(${angle}deg) scaleY(${scaleY})`;
+}
+
 // 숫자와 색표가 같은 시계를 사용해 일시정지와 재시작 때도 박자가 맞는다.
 function updateCountdown(msLeft) {
   // 마감 시각을 더하고 빼며 생기는 소수점 오차로 첫 숫자가 4가 되지 않게 한다.
@@ -738,10 +749,9 @@ function updateCountdown(msLeft) {
     }
   }
   if (!count) return;
-  // 위쪽 모서리를 축으로 뒤로 접힌 색표가 아래로 펼쳐지며 감속한다.
   const elapsed = count * countdownBeat - ms;
+  targets.children[index].style.transform = chipTransform(elapsed);
   const t = reducedMotion.matches ? 1 : Math.min(1, elapsed / 560);
-  targets.children[index].style.transform = t < 1 ? `perspective(240px) rotateX(${-90 * (1 - t) ** 2}deg)` : '';
   roundCountdown.style.scale = t < 1 ? 1 + .12 * (1 - t) ** 3 : '';
 }
 
@@ -835,7 +845,7 @@ function reset({ nextRound = false } = {}) {
   field.replaceChildren(...bulbs.map(b => b.shadows), bin, ...bulbs.map(b => b.el));
   const intro = scene === 'infinite' ? targetCount * countdownBeat : 0;
   if (intro) clearMouse();
-  roundEnds = performance.now() + intro + roundDuration;
+  roundEnds = performance.now() + intro + roundDuration[scene];
   updateRoundClock();
 }
 
@@ -2034,10 +2044,11 @@ function updateRoundClock() {
   if (document.body.inert) return true;
   if ((scene !== 'collect' && scene !== 'infinite') || paused || nextRoundIn > 0) return false;
   const remaining = roundEnds - performance.now();
-  if (scene === 'infinite' && (remaining > roundDuration || !roundCountdown.hidden)) {
-    updateCountdown(remaining - roundDuration);
+  const duration = roundDuration[scene];
+  if (scene === 'infinite' && (remaining > duration || !roundCountdown.hidden)) {
+    updateCountdown(remaining - duration);
   }
-  tenthsLeft = Math.max(0, Math.ceil(Math.min(remaining, roundDuration) / 100));
+  tenthsLeft = Math.max(0, Math.ceil(Math.min(remaining, duration) / 100));
   const display = scene === 'infinite' ? (tenthsLeft / 10).toFixed(1) + '초' :
     '00:' + String(Math.ceil(tenthsLeft / 10)).padStart(2, '0');
   if (timeLeft.textContent !== display) {
